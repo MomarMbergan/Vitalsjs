@@ -812,6 +812,819 @@ function updateFileSizes() {
 updateFileSizes();
 setInterval(updateFileSizes, 1000);
 
+// =============================================
+// NEURAL NETWORK + LIVE CAMERA + HEART RATE
+// =============================================
+
+(function () {
+  "use strict";
+
+  // ===========================================
+  // 1. TRANSPARENT NEURAL NETWORK STYLING
+  // ===========================================
+
+  const style = document.createElement("style");
+
+  style.textContent = `
+    html, body {
+      min-height: 100%;
+      margin: 0;
+      background: transparent !important;
+      color: #eefaff !important;
+    }
+
+    #nn-camera {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      z-index: -2;
+      background: #071421;
+    }
+
+    #nn-shade {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      background: linear-gradient(
+        120deg,
+        rgba(0, 15, 35, 0.44),
+        rgba(0, 10, 22, 0.1) 55%,
+        rgba(0, 20, 35, 0.45)
+      );
+    }
+
+    #wrap {
+      width: min(96%, 1200px) !important;
+      position: relative;
+    }
+
+    #wrap h1,
+    #wrap h2 {
+      background: rgba(4, 20, 35, 0.4) !important;
+      color: #e9ffff !important;
+    }
+
+    #wrap .layer,
+    .secpart,
+    .divsec,
+    .probsdiv {
+      background: rgba(2, 17, 34, 0.42) !important;
+      color: #f2ffff !important;
+      border: 1px solid rgba(95, 240, 255, 0.35) !important;
+      backdrop-filter: blur(8px);
+      border-radius: 12px;
+    }
+
+    #wrap .ltitle {
+      color: #81f5ff !important;
+    }
+
+    #wrap canvas {
+      max-width: 100%;
+      image-rendering: auto;
+    }
+
+    #nn-hud {
+      position: relative;
+      z-index: 5;
+      display: grid;
+      grid-template-columns:
+        repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+      gap: 12px;
+      padding: 12px;
+      font: 14px system-ui;
+      color: #e8ffff;
+    }
+
+    #nn-hud .card {
+      background: rgba(0, 18, 34, 0.58);
+      border: 1px solid #4eddea88;
+      border-radius: 14px;
+      padding: 12px;
+      backdrop-filter: blur(10px);
+      min-width: 0;
+    }
+
+    #nn-hud canvas {
+      width: 100%;
+      height: 135px;
+      display: block;
+    }
+
+    #nn-hud button {
+      background: #053c54;
+      color: white;
+      border: 1px solid #55e7ff;
+      border-radius: 7px;
+      padding: 9px 12px;
+      cursor: pointer;
+      margin-right: 7px;
+    }
+
+    #nn-bpm {
+      font-size: 42px;
+      font-weight: 750;
+      color: #6fffe0;
+    }
+
+    #nn-status {
+      min-height: 2.5em;
+      color: #bdeaf3;
+    }
+
+    #nn-hud h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      color: #86edff;
+    }
+
+    .knobs {
+      flex-wrap: wrap;
+    }
+
+    .knobs > div {
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 800px) {
+      .secpart {
+        float: none !important;
+        width: 100% !important;
+      }
+
+      .layer_act {
+        float: none !important;
+        width: auto !important;
+      }
+
+      #wrap {
+        width: 96% !important;
+      }
+    }
+  `;
+
+  document.head.appendChild(style);
+
+  // ===========================================
+  // 2. FULL-SCREEN CAMERA BACKGROUND
+  // ===========================================
+
+  const video = document.createElement("video");
+
+  video.id = "nn-camera";
+  video.autoplay = true;
+  video.muted = true;
+  video.playsInline = true;
+
+  document.body.prepend(video);
+
+  const shade = document.createElement("div");
+  shade.id = "nn-shade";
+
+  video.after(shade);
+
+  // ===========================================
+  // 3. HEART RATE HUD
+  // ===========================================
+
+  const hud = document.createElement("section");
+
+  hud.id = "nn-hud";
+
+  hud.innerHTML = `
+    <div class="card">
+      <h3>LIVE CAMERA | rPPG</h3>
+
+      <button type="button" id="nn-start">
+        Start Camera
+      </button>
+
+      <button type="button" id="nn-stop">
+        Stop Camera
+      </button>
+
+      <div id="nn-bpm">-- BPM</div>
+
+      <div id="nn-status"
+           role="status"
+           aria-live="polite">
+        Camera Off
+      </div>
+
+      <small>
+        Experimental heart rate estimate.
+        Not a medical device.
+      </small>
+    </div>
+
+    <div class="card">
+      <h3>Green-Channel Pulse | HD</h3>
+      <canvas id="nn-pulse"></canvas>
+    </div>
+
+    <div class="card">
+      <h3>Frequency Spectrum | HD</h3>
+      <canvas id="nn-spectrum"></canvas>
+    </div>
+  `;
+
+  shade.after(hud);
+
+  // ===========================================
+  // 4. SIGNAL PROCESSING VARIABLES
+  // ===========================================
+
+  const $ = id => document.getElementById(id);
+
+  const work = document.createElement("canvas");
+
+  work.width = 160;
+  work.height = 120;
+
+  const wc = work.getContext("2d", {
+    willReadFrequently: true
+  });
+
+  let stream = null;
+  let timer = null;
+  let faceTimer = null;
+  let detector = null;
+
+  let busy = false;
+  let roi = null;
+
+  let samples = [];
+  let lastFace = 0;
+
+  const status = message => {
+    $("nn-status").textContent = message;
+  };
+
+  // ===========================================
+  // 5. HIGH-DEFINITION GRAPH RENDERING
+  // ===========================================
+
+  function draw(canvas, values, color, marker = -1) {
+
+    const dpr = Math.min(
+      window.devicePixelRatio || 1,
+      3
+    );
+
+    const width = Math.max(
+      100,
+      canvas.clientWidth
+    );
+
+    const height = Math.max(
+      80,
+      canvas.clientHeight
+    );
+
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+
+    const ctx = canvas.getContext("2d");
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.clearRect(0, 0, width, height);
+
+    // Grid
+
+    ctx.strokeStyle = "#75dce044";
+    ctx.lineWidth = 1;
+
+    for (let i = 1; i < 4; i++) {
+
+      ctx.beginPath();
+
+      ctx.moveTo(0, height * i / 4);
+      ctx.lineTo(width, height * i / 4);
+
+      ctx.stroke();
+    }
+
+    if (values.length < 2) return;
+
+    let min = Math.min(...values);
+    let max = Math.max(...values);
+
+    if (max - min < 1e-8) {
+      max = min + 1;
+    }
+
+    // Signal line
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+
+    values.forEach((value, i) => {
+
+      const x =
+        i / (values.length - 1) * width;
+
+      const y =
+        height - 8 -
+        (value - min) / (max - min) *
+        (height - 16);
+
+      if (i === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+
+    });
+
+    ctx.stroke();
+
+    // Frequency marker
+
+    if (marker >= 0) {
+
+      ctx.strokeStyle = "#ffffff";
+
+      ctx.beginPath();
+
+      ctx.moveTo(marker * width, 0);
+      ctx.lineTo(marker * width, height);
+
+      ctx.stroke();
+    }
+  }
+
+  // ===========================================
+  // 6. HEART RATE FREQUENCY ANALYSIS
+  // ===========================================
+
+  function spectrum(samples) {
+
+    const n = samples.length;
+
+    const lowFrequency = 0.7;
+    const highFrequency = 4.0;
+
+    const steps = 120;
+
+    const values = [];
+
+    let bestMagnitude = -1;
+    let bestFrequency = 0;
+
+    for (let j = 0; j < steps; j++) {
+
+      const frequency =
+        lowFrequency +
+        (highFrequency - lowFrequency) *
+        j / (steps - 1);
+
+      let real = 0;
+      let imaginary = 0;
+
+      for (let i = 0; i < n; i++) {
+
+        const phase =
+          2 * Math.PI *
+          frequency *
+          (samples[i].t - samples[0].t) /
+          1000;
+
+        // Hann window
+
+        const weight =
+          0.5 -
+          0.5 * Math.cos(
+            2 * Math.PI * i / (n - 1)
+          );
+
+        real +=
+          samples[i].v *
+          weight *
+          Math.cos(phase);
+
+        imaginary -=
+          samples[i].v *
+          weight *
+          Math.sin(phase);
+      }
+
+      const magnitude = Math.hypot(
+        real,
+        imaginary
+      );
+
+      values.push(magnitude);
+
+      if (magnitude > bestMagnitude) {
+
+        bestMagnitude = magnitude;
+        bestFrequency = frequency;
+      }
+    }
+
+    const meanMagnitude =
+      values.reduce((a, b) => a + b, 0) /
+      values.length;
+
+    return {
+      values,
+      bpm: bestFrequency * 60,
+      peak: bestMagnitude,
+      mean: meanMagnitude
+    };
+  }
+
+  // ===========================================
+  // 7. FACE DETECTION
+  // ===========================================
+
+  async function locateFace() {
+
+    if (!detector || !stream || busy) {
+      return;
+    }
+
+    busy = true;
+
+    try {
+
+      const faces = await detector.detect(video);
+
+      if (faces.length > 0) {
+
+        const box = faces[0].boundingBox;
+
+        // Forehead region of interest
+
+        roi = {
+          x: (
+            box.x + 0.30 * box.width
+          ) / video.videoWidth,
+
+          y: (
+            box.y + 0.12 * box.height
+          ) / video.videoHeight,
+
+          w:
+            0.40 * box.width /
+            video.videoWidth,
+
+          h:
+            0.14 * box.height /
+            video.videoHeight
+        };
+
+        lastFace = Date.now();
+
+      } else {
+
+        roi = null;
+        samples = [];
+
+        status("No face detected");
+      }
+
+    } catch (error) {
+
+      status(
+        "Face detection failed: " +
+        error.message
+      );
+
+    } finally {
+
+      busy = false;
+    }
+  }
+
+  // ===========================================
+  // 8. LIVE CAMERA SIGNAL CAPTURE
+  // ===========================================
+
+  function processFrame() {
+
+    if (!stream || video.readyState < 2) {
+      return;
+    }
+
+    if (Date.now() - lastFace > 1200) {
+
+      roi = null;
+      samples = [];
+    }
+
+    if (!roi) {
+
+      draw(
+        $("nn-pulse"),
+        [],
+        "#69ffe3"
+      );
+
+      return;
+    }
+
+    wc.drawImage(
+      video,
+      0,
+      0,
+      work.width,
+      work.height
+    );
+
+    const x = Math.max(
+      0,
+      Math.floor(roi.x * work.width)
+    );
+
+    const y = Math.max(
+      0,
+      Math.floor(roi.y * work.height)
+    );
+
+    const width = Math.min(
+      work.width - x,
+      Math.max(
+        1,
+        Math.floor(roi.w * work.width)
+      )
+    );
+
+    const height = Math.min(
+      work.height - y,
+      Math.max(
+        1,
+        Math.floor(roi.h * work.height)
+      )
+    );
+
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+
+    const imageData = wc.getImageData(
+      x,
+      y,
+      width,
+      height
+    ).data;
+
+    // Extract mean green-channel intensity
+
+    let greenSum = 0;
+
+    for (
+      let i = 1;
+      i < imageData.length;
+      i += 4
+    ) {
+      greenSum += imageData[i];
+    }
+
+    const greenMean =
+      greenSum / (imageData.length / 4);
+
+    samples.push({
+      t: performance.now(),
+      v: greenMean
+    });
+
+    // Keep a rolling 12-second window
+
+    const cutoff = performance.now() - 12000;
+
+    samples = samples.filter(
+      sample => sample.t >= cutoff
+    );
+
+    const mean =
+      samples.reduce(
+        (sum, sample) => sum + sample.v,
+        0
+      ) / samples.length;
+
+    const centered = samples.map(sample => ({
+      t: sample.t,
+      v: sample.v - mean
+    }));
+
+    // Draw live pulse signal
+
+    draw(
+      $("nn-pulse"),
+      centered.map(sample => sample.v),
+      "#6fffe0"
+    );
+
+    const elapsed =
+      samples[samples.length - 1].t -
+      samples[0].t;
+
+    if (
+      samples.length < 150 ||
+      elapsed < 9000
+    ) {
+
+      status(
+        "Collecting forehead signal... " +
+        Math.round(elapsed / 1000) +
+        " / 9 seconds"
+      );
+
+      return;
+    }
+
+    // Calculate actual sampling frequency
+
+    const duration = elapsed / 1000;
+
+    const fps =
+      (samples.length - 1) / duration;
+
+    // Frequency-domain analysis
+
+    const result = spectrum(centered);
+
+    draw(
+      $("nn-spectrum"),
+      result.values,
+      "#48bfff",
+      (result.bpm / 60 - 0.7) / 3.3
+    );
+
+    // Basic signal quality checks
+
+    const variance =
+      centered.reduce(
+        (sum, sample) =>
+          sum + sample.v * sample.v,
+        0
+      ) / centered.length;
+
+    if (
+      fps < 12 ||
+      variance < 0.0001 ||
+      result.peak < result.mean * 1.5
+    ) {
+
+      $("nn-bpm").textContent = "-- BPM";
+
+      status(
+        "Weak signal. Keep still in steady lighting."
+      );
+
+    } else {
+
+      $("nn-bpm").textContent =
+        Math.round(result.bpm) + " BPM";
+
+      status(
+        "Estimated heart rate | " +
+        fps.toFixed(1) +
+        " FPS"
+      );
+    }
+  }
+
+  // ===========================================
+  // 9. START CAMERA
+  // ===========================================
+
+  async function startCamera() {
+
+    if (stream) return;
+
+    try {
+
+      if (
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+      ) {
+        throw new Error(
+          "HTTPS or localhost is required."
+        );
+      }
+
+      if (!("FaceDetector" in window)) {
+
+        throw new Error(
+          "FaceDetector API unavailable in this browser."
+        );
+      }
+
+      detector = new FaceDetector({
+        fastMode: true,
+        maxDetectedFaces: 1
+      });
+
+      stream =
+        await navigator.mediaDevices.getUserMedia({
+
+          video: {
+            facingMode: "user",
+
+            width: {
+              ideal: 1280
+            },
+
+            height: {
+              ideal: 720
+            }
+          },
+
+          audio: false
+        });
+
+      video.srcObject = stream;
+
+      await video.play();
+
+      status("Finding face...");
+
+      // Capture approximately 20 samples per second
+
+      timer = setInterval(
+        processFrame,
+        50
+      );
+
+      await locateFace();
+
+      // Rescan face every second
+
+      faceTimer = setInterval(
+        locateFace,
+        1000
+      );
+
+    } catch (error) {
+
+      status(error.message);
+
+      stopCamera(false);
+    }
+  }
+
+  // ===========================================
+  // 10. STOP CAMERA
+  // ===========================================
+
+  function stopCamera(updateStatus = true) {
+
+    clearInterval(timer);
+    clearInterval(faceTimer);
+
+    timer = null;
+    faceTimer = null;
+
+    if (stream) {
+
+      stream.getTracks().forEach(track => {
+        track.stop();
+      });
+
+      stream = null;
+    }
+
+    video.srcObject = null;
+
+    roi = null;
+    samples = [];
+
+    $("nn-bpm").textContent = "-- BPM";
+
+    if (updateStatus) {
+      status("Camera Off");
+    }
+  }
+
+  // ===========================================
+  // 11. CAMERA CONTROLS
+  // ===========================================
+
+  $("nn-start").addEventListener(
+    "click",
+    startCamera
+  );
+
+  $("nn-stop").addEventListener(
+    "click",
+    () => stopCamera()
+  );
+
+  window.addEventListener(
+    "pagehide",
+    () => stopCamera(false)
+  );
+
+})();
 </script>
 </body>
 </html>
