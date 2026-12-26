@@ -1625,6 +1625,83 @@ setInterval(updateFileSizes, 1000);
   );
 
 })();
+// =============================================
+// NEURAL NETWORK + EEG API INTEGRATION
+// =============================================
+
+const NeuralNetworkEEG = {
+
+  neuralNetwork: null,
+
+  eegAPI: null,
+
+  heartRateMonitor: null,
+
+  camera: null,
+
+  signals: {},
+
+  initialize: async function () {
+
+    console.log("Initializing Neural Network EEG Integration");
+
+    // Preserve existing ConvNetJS network
+    this.neuralNetwork = window.net || null;
+
+    // Connect available EEG API
+    this.eegAPI = window.EEG_API || null;
+
+    // Connect existing heart rate monitor
+    this.heartRateMonitor =
+      window.heartbeat || null;
+
+    // Connect camera
+    this.camera =
+      document.getElementById("nn-camera");
+
+    // Initialize shared signal storage
+    this.signals = {
+      eeg: [],
+      heartRate: [],
+      neuralActivity: [],
+      timestamps: []
+    };
+
+    console.log("Integration initialized");
+  },
+
+  updateEEG: function (data) {
+
+    this.signals.eeg.push({
+      timestamp: performance.now(),
+      value: data
+    });
+
+  },
+
+  updateHeartRate: function (bpm) {
+
+    this.signals.heartRate.push({
+      timestamp: performance.now(),
+      bpm: bpm
+    });
+
+  },
+
+  updateNeuralActivity: function (data) {
+
+    this.signals.neuralActivity.push({
+      timestamp: performance.now(),
+      value: data
+    });
+
+  }
+
+};
+
+window.NeuralNetworkEEG = NeuralNetworkEEG;
+
+NeuralNetworkEEG.initialize();
 </script>
 </body>
 </html>
