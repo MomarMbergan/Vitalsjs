@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#071421">
-  <title>Live Camera rPPG Monitor</title>
+  <title>Live Camera</title>
   <style>
     :root {
       color-scheme: dark;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       color: #eefaff;
-      background: transparent;
+      background: #071421;
     }
 
     * {
@@ -23,7 +23,7 @@
       min-width: 320px;
       min-height: 100%;
       margin: 0;
-      background: transparent;
+      background: #071421;
     }
 
     body {
@@ -53,9 +53,9 @@
     main {
       position: relative;
       z-index: 2;
-      display: grid;
-      grid-template-rows: auto 1fr auto;
-      gap: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       width: min(100%, 1100px);
       min-height: 100vh;
       min-height: 100dvh;
@@ -64,19 +64,13 @@
     }
 
     header,
-    .panel,
     footer {
       border: 1px solid rgba(143, 229, 255, .24);
       border-radius: 16px;
-      background: rgba(3, 17, 32, .58);
+      background: rgba(3, 17, 32, .68);
       box-shadow: 0 12px 40px rgba(0, 0, 0, .18);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-    }
-
-    header,
-    footer {
-      padding: 14px 18px;
     }
 
     header {
@@ -84,10 +78,10 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
+      padding: 14px 18px;
     }
 
     h1,
-    h2,
     p {
       margin: 0;
     }
@@ -111,54 +105,16 @@
       text-transform: uppercase;
     }
 
-    .panel {
-      display: grid;
-      grid-template-columns: minmax(220px, .8fr) minmax(0, 1.2fr);
-      align-content: center;
-      gap: 16px;
-      padding: clamp(16px, 3vw, 28px);
-    }
-
-    .reading,
-    .signal {
-      min-width: 0;
-      padding: 20px;
-      border: 1px solid rgba(143, 229, 255, .17);
-      border-radius: 12px;
-      background: rgba(0, 15, 29, .5);
-    }
-
-    .reading {
+    footer {
       display: flex;
-      flex-direction: column;
-      justify-content: center;
-    }
-
-    .reading h2,
-    .signal h2 {
-      margin-bottom: 12px;
-      color: #a6f4ff;
-      font-size: 14px;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-    }
-
-    #bpm {
-      color: #6fffe0;
-      font-size: clamp(44px, 10vw, 76px);
-      font-weight: 750;
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-    }
-
-    #bpm span {
-      font-size: 20px;
-      font-weight: 500;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 20px;
+      padding: 14px 18px;
     }
 
     #status {
-      min-height: 2.8em;
-      margin-top: 14px;
       color: #d4edf5;
       font-size: 14px;
     }
@@ -167,7 +123,6 @@
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 18px;
     }
 
     button {
@@ -196,43 +151,17 @@
       opacity: .55;
     }
 
-    #pulse {
-      display: block;
-      width: 100%;
-      height: 180px;
-    }
-
-    footer {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 8px 20px;
-      color: #b8d5e3;
-      font-size: 12px;
-    }
-
     @media (max-width: 680px) {
       main {
-        gap: 10px;
         padding: 12px;
-      }
-
-      .panel {
-        grid-template-columns: 1fr;
-        gap: 10px;
-        padding: 12px;
-      }
-
-      .reading,
-      .signal {
-        padding: 16px;
-      }
-
-      #pulse {
-        height: 130px;
       }
 
       header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      footer {
         align-items: flex-start;
         flex-direction: column;
       }
@@ -245,32 +174,18 @@
   <main>
     <header>
       <div>
-        <p class="eyebrow">Live camera monitor</p>
-        <h1>Heart rate | rPPG</h1>
+        <p class="eyebrow">Live camera</p>
+        <h1>Camera preview</h1>
       </div>
-      <p class="muted">Center your forehead in the camera view and hold still.</p>
+      <p class="muted">Your camera stream stays in this tab.</p>
     </header>
 
-    <section class="panel" aria-label="Heart rate monitor">
-      <div class="reading">
-        <h2>Estimated heart rate</h2>
-        <div id="bpm" aria-live="polite">-- <span>BPM</span></div>
-        <p id="status" role="status">Camera is off. Start to begin a measurement.</p>
-        <div class="controls">
-          <button id="start" type="button">Start camera</button>
-          <button id="stop" type="button" disabled>Stop camera</button>
-          <button id="clear" type="button">Clear session data</button>
-        </div>
-      </div>
-      <div class="signal">
-        <h2>Live green-channel pulse</h2>
-        <canvas id="pulse" aria-label="Live pulse signal graph"></canvas>
-      </div>
-    </section>
-
     <footer>
-      <span id="memory-count">0 samples | 0 readings in browser memory</span>
-      <span>Experimental estimate, not a medical device. Camera and readings stay in this tab.</span>
+      <p id="status" role="status">Camera is off. Start to view the live stream.</p>
+      <div class="controls">
+        <button id="start" type="button">Start camera</button>
+        <button id="stop" type="button" disabled>Stop camera</button>
+      </div>
     </footer>
   </main>
 
@@ -279,184 +194,13 @@
       "use strict";
 
       const video = document.getElementById("camera");
-      const canvas = document.getElementById("pulse");
-      const context = canvas.getContext("2d");
-      const workCanvas = document.createElement("canvas");
-      const workContext = workCanvas.getContext("2d", { willReadFrequently: true });
       const status = document.getElementById("status");
-      const bpmDisplay = document.getElementById("bpm");
       const startButton = document.getElementById("start");
       const stopButton = document.getElementById("stop");
-      const memoryCount = document.getElementById("memory-count");
-      const windowSamples = [];
-
-      workCanvas.width = 160;
-      workCanvas.height = 120;
-
       let cameraStream = null;
-      let frameTimer = null;
-      let lastReadingAt = 0;
-      let lastAnalysis = 0;
-
-      // This session dataset is deliberately not written to persistent storage.
-      const rppgData = {
-        samples: [],
-        readings: []
-      };
-      window.rppgData = rppgData;
 
       function setStatus(message) {
         status.textContent = message;
-      }
-
-      function updateMemoryCount() {
-        memoryCount.textContent =
-          `${rppgData.samples.length} samples | ${rppgData.readings.length} readings in browser memory`;
-      }
-
-      function draw(values) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const width = Math.max(100, canvas.clientWidth);
-        const height = Math.max(80, canvas.clientHeight);
-        canvas.width = Math.round(width * dpr);
-        canvas.height = Math.round(height * dpr);
-        context.setTransform(dpr, 0, 0, dpr, 0, 0);
-        context.clearRect(0, 0, width, height);
-        context.strokeStyle = "rgba(117, 220, 224, .24)";
-        context.lineWidth = 1;
-
-        for (let i = 1; i < 4; i++) {
-          context.beginPath();
-          context.moveTo(0, height * i / 4);
-          context.lineTo(width, height * i / 4);
-          context.stroke();
-        }
-
-        if (values.length < 2) return;
-        let min = Math.min(...values);
-        let max = Math.max(...values);
-        if (max - min < 1e-8) max = min + 1;
-
-        context.beginPath();
-        context.strokeStyle = "#6fffe0";
-        context.lineWidth = 2;
-        values.forEach((value, index) => {
-          const x = index / (values.length - 1) * width;
-          const y = height - 8 - (value - min) / (max - min) * (height - 16);
-          if (index === 0) context.moveTo(x, y);
-          else context.lineTo(x, y);
-        });
-        context.stroke();
-      }
-
-      function estimateRate(samples) {
-        const count = samples.length;
-        const firstTime = samples[0].time;
-        const lastTime = samples[count - 1].time;
-        const mean = samples.reduce((sum, sample) => sum + sample.value, 0) / count;
-        const centered = samples.map(sample => ({
-          time: sample.time,
-          value: sample.value - mean
-        }));
-        const duration = (lastTime - firstTime) / 1000;
-        const sampleRate = (count - 1) / duration;
-        const variance = centered.reduce((sum, sample) => sum + sample.value ** 2, 0) / count;
-        const steps = 100;
-        const minimumFrequency = 0.7;
-        const maximumFrequency = 3;
-        let peakPower = -1;
-        let peakFrequency = 0;
-        let totalPower = 0;
-
-        for (let step = 0; step < steps; step++) {
-          const frequency = minimumFrequency +
-            (maximumFrequency - minimumFrequency) * step / (steps - 1);
-          let real = 0;
-          let imaginary = 0;
-
-          for (let index = 0; index < count; index++) {
-            const phase = 2 * Math.PI * frequency *
-              (centered[index].time - firstTime) / 1000;
-            const weight = 0.5 - 0.5 * Math.cos(2 * Math.PI * index / (count - 1));
-            real += centered[index].value * weight * Math.cos(phase);
-            imaginary -= centered[index].value * weight * Math.sin(phase);
-          }
-
-          const power = Math.hypot(real, imaginary);
-          totalPower += power;
-          if (power > peakPower) {
-            peakPower = power;
-            peakFrequency = frequency;
-          }
-        }
-
-        const averagePower = totalPower / steps;
-        return {
-          bpm: peakFrequency * 60,
-          sampleRate,
-          variance,
-          quality: averagePower > 0 ? peakPower / averagePower : 0
-        };
-      }
-
-      function processFrame() {
-        if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
-
-        const now = performance.now();
-        workContext.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
-
-        // Use a central upper-face region as a stable skin-color measurement area.
-        const x = Math.floor(workCanvas.width * 0.25);
-        const y = Math.floor(workCanvas.height * 0.12);
-        const width = Math.floor(workCanvas.width * 0.5);
-        const height = Math.floor(workCanvas.height * 0.36);
-        const pixels = workContext.getImageData(x, y, width, height).data;
-        let greenTotal = 0;
-        for (let index = 1; index < pixels.length; index += 4) {
-          greenTotal += pixels[index];
-        }
-        const greenMean = greenTotal / (pixels.length / 4);
-        const sample = { time: now, timestamp: Date.now(), greenMean };
-
-        rppgData.samples.push(sample);
-        windowSamples.push({ time: now, value: greenMean });
-        const cutoff = now - 12000;
-        while (windowSamples.length && windowSamples[0].time < cutoff) {
-          windowSamples.shift();
-        }
-        updateMemoryCount();
-
-        const mean = windowSamples.reduce((sum, item) => sum + item.value, 0) / windowSamples.length;
-        draw(windowSamples.map(item => item.value - mean));
-
-        if (windowSamples.length < 100 || now - windowSamples[0].time < 8000) {
-          setStatus(`Collecting signal... ${Math.min(8, Math.floor((now - windowSamples[0].time) / 1000))} / 8 seconds`);
-          return;
-        }
-        if (now - lastAnalysis < 1000) return;
-        lastAnalysis = now;
-
-        const result = estimateRate(windowSamples);
-        const reliable = result.sampleRate >= 12 &&
-          result.variance > 0.0001 &&
-          result.quality >= 1.5;
-        const bpm = reliable ? Math.round(result.bpm) : null;
-
-        bpmDisplay.innerHTML = bpm === null ? '-- <span>BPM</span>' : `${bpm} <span>BPM</span>`;
-        setStatus(reliable
-          ? `Estimated rate | signal quality ${result.quality.toFixed(1)}`
-          : "Weak signal. Keep still in steady lighting.");
-
-        if (now - lastReadingAt >= 1000) {
-          rppgData.readings.push({
-            timestamp: Date.now(),
-            bpm,
-            quality: result.quality,
-            sampleRate: result.sampleRate
-          });
-          lastReadingAt = now;
-          updateMemoryCount();
-        }
       }
 
       async function startCamera() {
@@ -469,21 +213,37 @@
         startButton.disabled = true;
         setStatus("Requesting camera access...");
         try {
-          cameraStream = await navigator.mediaDevices.getUserMedia({
-            video: {
-              facingMode: "user",
-              width: { ideal: 1280 },
-              height: { ideal: 720 }
-            },
-            audio: false
+          let stream;
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: {
+                facingMode: "user",
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+              },
+              audio: false
+            });
+          } catch (error) {
+            if (error.name !== "OverconstrainedError" && error.name !== "NotFoundError") {
+              throw error;
+            }
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          }
+
+          cameraStream = stream;
+          stream.getVideoTracks().forEach(track => {
+            track.addEventListener("ended", () => {
+              if (cameraStream !== stream) return;
+              stopCamera();
+              setStatus("Camera disconnected. Start camera to try again.");
+            }, { once: true });
           });
-          video.srcObject = cameraStream;
+          video.srcObject = stream;
           await video.play();
+          if (cameraStream !== stream) return;
           startButton.disabled = true;
           stopButton.disabled = false;
-          lastAnalysis = 0;
-          setStatus("Camera on. Center your forehead and hold still.");
-          frameTimer = window.setInterval(processFrame, 50);
+          setStatus("Camera is live.");
         } catch (error) {
           cameraStream?.getTracks().forEach(track => track.stop());
           cameraStream = null;
@@ -495,33 +255,18 @@
       }
 
       function stopCamera() {
-        window.clearInterval(frameTimer);
-        frameTimer = null;
-        cameraStream?.getTracks().forEach(track => track.stop());
+        const stream = cameraStream;
         cameraStream = null;
+        stream?.getTracks().forEach(track => track.stop());
         video.srcObject = null;
-        windowSamples.length = 0;
-        lastReadingAt = 0;
-        bpmDisplay.innerHTML = '-- <span>BPM</span>';
-        draw([]);
         startButton.disabled = false;
         stopButton.disabled = true;
-        setStatus("Camera is off. Session data remains in browser memory until cleared or this tab closes.");
+        setStatus("Camera is off. Start to view the live stream.");
       }
 
       startButton.addEventListener("click", startCamera);
       stopButton.addEventListener("click", stopCamera);
-      document.getElementById("clear").addEventListener("click", () => {
-        rppgData.samples.length = 0;
-        rppgData.readings.length = 0;
-        updateMemoryCount();
-        setStatus(cameraStream
-          ? "Session data cleared. Measurement continues."
-          : "Session data cleared.");
-      });
       window.addEventListener("pagehide", stopCamera);
-      window.addEventListener("resize", () => draw(windowSamples.map(item => item.value)));
-      draw([]);
       if (new URLSearchParams(window.location.search).has("autostart")) {
         startCamera();
       }
