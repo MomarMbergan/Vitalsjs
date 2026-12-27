@@ -221,6 +221,86 @@ canvas {
   height: 195px;
   display: inline-block;
 }
+.rppg-monitor {
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px solid #b7d8df;
+  border-radius: 12px;
+  background: #102331;
+  color: #eefaff;
+}
+.rppg-monitor h2,
+.rppg-monitor p {
+  margin: 0;
+}
+.rppg-monitor h2 {
+  margin-bottom: 8px;
+}
+.rppg-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, .8fr) minmax(240px, 1.2fr);
+  gap: 16px;
+  align-items: center;
+}
+.rppg-video {
+  width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+  background: #071421;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.rppg-reading {
+  color: #6fffe0;
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.rppg-reading span {
+  color: #eefaff;
+  font-size: 16px;
+  font-weight: 400;
+}
+.rppg-status {
+  min-height: 2.8em;
+  margin: 8px 0 !important;
+  color: #b8d5e3;
+}
+.rppg-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rppg-controls button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #5edff2;
+  border-radius: 7px;
+  background: #073c52;
+  color: white;
+  cursor: pointer;
+}
+.rppg-controls button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+#rppg-pulse {
+  display: block;
+  width: 100%;
+  height: 130px;
+  margin: 8px 0;
+  border-color: #375665;
+}
+.rppg-note {
+  margin-top: 12px !important;
+  color: #b8d5e3;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .rppg-layout {
+    grid-template-columns: 1fr;
+  }
+}
 </style>
 
 </head>
@@ -234,6 +314,30 @@ canvas {
 <p>
   Note that the entire ConvNetJS definition is shown in textbox below and it gets eval()'d to create the network, so feel free to fiddle with the parameters and hit "reload". I found that, empirically and interestingly, deeper networks tend to work much better on this task given a fixed parameter budget.
 </p>
+
+<section class="rppg-monitor" aria-labelledby="rppg-title">
+  <h2 id="rppg-title">Camera rPPG | heart-rate estimate</h2>
+  <p>Measure subtle green-channel changes from a central forehead region. Hold still in steady lighting.</p>
+  <div class="rppg-layout">
+    <div>
+      <video id="rppg-camera" class="rppg-video" autoplay muted playsinline aria-label="Live camera preview"></video>
+      <div id="rppg-bpm" class="rppg-reading" aria-live="polite">-- <span>BPM</span></div>
+      <p id="rppg-status" class="rppg-status" role="status">Camera is off. Start to begin a measurement.</p>
+      <div class="rppg-controls">
+        <button id="rppg-start" type="button">Start camera</button>
+        <button id="rppg-stop" type="button" disabled>Stop camera</button>
+        <button id="rppg-capture" type="button" disabled>Use camera frame for image regression</button>
+        <button id="rppg-clear" type="button">Clear session data</button>
+      </div>
+    </div>
+    <div>
+      <strong>Live green-channel pulse</strong>
+      <canvas id="rppg-pulse" aria-label="Live pulse signal graph"></canvas>
+      <p id="rppg-count">0 samples | 0 readings in browser memory</p>
+    </div>
+  </div>
+  <p class="rppg-note">Experimental estimate, not a medical device. Camera frames and measurements remain in this tab; the frame button sends a still image to the regression demo below.</p>
+</section>
 
 <p>Report questions/bugs/suggestions to <a href="https://twitter.com/karpathy">@karpathy</a>.</p>
 
@@ -326,6 +430,236 @@ Choose your own image:
 
     // Load images on page load
     window.onload = loadImages;
+</script>
+<script>
+  (() => {
+    "use strict";
+
+    const video = document.getElementById("rppg-camera");
+    const graph = document.getElementById("rppg-pulse");
+    const graphContext = graph.getContext("2d");
+    const workCanvas = document.createElement("canvas");
+    const workContext = workCanvas.getContext("2d", { willReadFrequently: true });
+    const bpmDisplay = document.getElementById("rppg-bpm");
+    const status = document.getElementById("rppg-status");
+    const countDisplay = document.getElementById("rppg-count");
+    const startButton = document.getElementById("rppg-start");
+    const stopButton = document.getElementById("rppg-stop");
+    const captureButton = document.getElementById("rppg-capture");
+    const recentSamples = [];
+    const maxStoredSamples = 6000;
+    const maxStoredReadings = 300;
+    let cameraStream = null;
+    let frameTimer = null;
+    let lastAnalysis = 0;
+    let lastReadingAt = 0;
+
+    workCanvas.width = 160;
+    workCanvas.height = 120;
+    const rppgData = { samples: [], readings: [] };
+    window.rppgData = rppgData;
+
+    function setStatus(message) {
+      status.textContent = message;
+    }
+
+    function updateCount() {
+      countDisplay.textContent =
+        `${rppgData.samples.length} samples | ${rppgData.readings.length} readings in browser memory`;
+    }
+
+    function drawSignal(values) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.max(100, graph.clientWidth);
+      const height = Math.max(80, graph.clientHeight);
+      graph.width = Math.round(width * dpr);
+      graph.height = Math.round(height * dpr);
+      graphContext.setTransform(dpr, 0, 0, dpr, 0, 0);
+      graphContext.clearRect(0, 0, width, height);
+      graphContext.strokeStyle = "rgba(117, 220, 224, .24)";
+      for (let row = 1; row < 4; row++) {
+        graphContext.beginPath();
+        graphContext.moveTo(0, height * row / 4);
+        graphContext.lineTo(width, height * row / 4);
+        graphContext.stroke();
+      }
+      if (values.length < 2) return;
+
+      let min = Math.min(...values);
+      let max = Math.max(...values);
+      if (max - min < 1e-8) max = min + 1;
+      graphContext.beginPath();
+      graphContext.strokeStyle = "#6fffe0";
+      graphContext.lineWidth = 2;
+      values.forEach((value, index) => {
+        const x = index / (values.length - 1) * width;
+        const y = height - 8 - (value - min) / (max - min) * (height - 16);
+        if (index === 0) graphContext.moveTo(x, y);
+        else graphContext.lineTo(x, y);
+      });
+      graphContext.stroke();
+    }
+
+    function estimateRate(samples) {
+      const count = samples.length;
+      const firstTime = samples[0].time;
+      const duration = (samples[count - 1].time - firstTime) / 1000;
+      const sampleRate = (count - 1) / duration;
+      const mean = samples.reduce((sum, sample) => sum + sample.value, 0) / count;
+      const centered = samples.map(sample => sample.value - mean);
+      const variance = centered.reduce((sum, value) => sum + value ** 2, 0) / count;
+      let peakPower = -1;
+      let peakFrequency = 0;
+      let totalPower = 0;
+      const steps = 100;
+
+      for (let step = 0; step < steps; step++) {
+        const frequency = 0.7 + 2.3 * step / (steps - 1);
+        let real = 0;
+        let imaginary = 0;
+        for (let index = 0; index < count; index++) {
+          const phase = 2 * Math.PI * frequency * (samples[index].time - firstTime) / 1000;
+          const weight = 0.5 - 0.5 * Math.cos(2 * Math.PI * index / (count - 1));
+          real += centered[index] * weight * Math.cos(phase);
+          imaginary -= centered[index] * weight * Math.sin(phase);
+        }
+        const power = Math.hypot(real, imaginary);
+        totalPower += power;
+        if (power > peakPower) {
+          peakPower = power;
+          peakFrequency = frequency;
+        }
+      }
+      return {
+        bpm: peakFrequency * 60,
+        sampleRate,
+        variance,
+        quality: totalPower > 0 ? peakPower / (totalPower / steps) : 0
+      };
+    }
+
+    function processFrame() {
+      if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+      const now = performance.now();
+      workContext.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
+      const x = Math.floor(workCanvas.width * 0.25);
+      const y = Math.floor(workCanvas.height * 0.12);
+      const width = Math.floor(workCanvas.width * 0.5);
+      const height = Math.floor(workCanvas.height * 0.36);
+      const pixels = workContext.getImageData(x, y, width, height).data;
+      let greenTotal = 0;
+      for (let index = 1; index < pixels.length; index += 4) greenTotal += pixels[index];
+      const greenMean = greenTotal / (pixels.length / 4);
+      const sample = { time: now, timestamp: Date.now(), greenMean };
+
+      rppgData.samples.push(sample);
+      if (rppgData.samples.length > maxStoredSamples) rppgData.samples.shift();
+      recentSamples.push({ time: now, value: greenMean });
+      while (recentSamples.length && recentSamples[0].time < now - 12000) recentSamples.shift();
+      const mean = recentSamples.reduce((sum, item) => sum + item.value, 0) / recentSamples.length;
+      drawSignal(recentSamples.map(item => item.value - mean));
+      updateCount();
+
+      if (recentSamples.length < 100 || now - recentSamples[0].time < 8000) {
+        const seconds = Math.min(8, Math.floor((now - recentSamples[0].time) / 1000));
+        setStatus(`Collecting signal... ${seconds} / 8 seconds`);
+        return;
+      }
+      if (now - lastAnalysis < 1000) return;
+      lastAnalysis = now;
+
+      const result = estimateRate(recentSamples);
+      const reliable = result.sampleRate >= 12 &&
+        result.variance > 0.0001 &&
+        result.quality >= 1.5;
+      const bpm = reliable ? Math.round(result.bpm) : null;
+      bpmDisplay.innerHTML = bpm === null ? '-- <span>BPM</span>' : `${bpm} <span>BPM</span>`;
+      setStatus(reliable
+        ? `Estimated rate | signal quality ${result.quality.toFixed(1)}`
+        : "Weak signal. Keep still in steady lighting.");
+
+      if (now - lastReadingAt >= 1000) {
+        rppgData.readings.push({
+          timestamp: Date.now(),
+          bpm,
+          quality: result.quality,
+          sampleRate: result.sampleRate
+        });
+        if (rppgData.readings.length > maxStoredReadings) rppgData.readings.shift();
+        lastReadingAt = now;
+        updateCount();
+      }
+    }
+
+    async function startCamera() {
+      if (cameraStream) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus("Camera access requires HTTPS or localhost in a supported browser.");
+        return;
+      }
+      startButton.disabled = true;
+      setStatus("Requesting camera access...");
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+        video.srcObject = cameraStream;
+        await video.play();
+        stopButton.disabled = false;
+        captureButton.disabled = false;
+        lastAnalysis = 0;
+        setStatus("Camera on. Center your forehead and hold still.");
+        frameTimer = window.setInterval(processFrame, 50);
+      } catch (error) {
+        cameraStream?.getTracks().forEach(track => track.stop());
+        cameraStream = null;
+        video.srcObject = null;
+        startButton.disabled = false;
+        stopButton.disabled = true;
+        captureButton.disabled = true;
+        setStatus(`Could not start camera: ${error.message}`);
+      }
+    }
+
+    function stopCamera() {
+      window.clearInterval(frameTimer);
+      frameTimer = null;
+      cameraStream?.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+      video.srcObject = null;
+      recentSamples.length = 0;
+      lastReadingAt = 0;
+      bpmDisplay.innerHTML = '-- <span>BPM</span>';
+      drawSignal([]);
+      startButton.disabled = false;
+      stopButton.disabled = true;
+      captureButton.disabled = true;
+      setStatus("Camera is off. Session data stays in memory until cleared or this tab closes.");
+    }
+
+    startButton.addEventListener("click", startCamera);
+    stopButton.addEventListener("click", stopCamera);
+    captureButton.addEventListener("click", () => {
+      if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !ori_ctx) return;
+      ori_ctx.drawImage(video, 0, 0, sz, sz);
+      oridata = ori_ctx.getImageData(0, 0, sz, sz);
+      reload();
+    });
+    document.getElementById("rppg-clear").addEventListener("click", () => {
+      rppgData.samples.length = 0;
+      rppgData.readings.length = 0;
+      updateCount();
+      setStatus(cameraStream ? "Session data cleared. Measurement continues." : "Session data cleared.");
+    });
+    window.addEventListener("pagehide", stopCamera);
+    window.addEventListener("resize", () => drawSignal(recentSamples.map(item => item.value)));
+    drawSignal([]);
+  })();
 </script>
 </body>
 </html>
