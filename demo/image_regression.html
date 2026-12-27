@@ -56,6 +56,8 @@ var mod_skip_draw = 100;
 var smooth_loss = -1;
 
 function update(){
+  if (!oridata) return;
+
   // forward prop the data
   var W = nn_canvas.width;
   var H = nn_canvas.height;
@@ -124,6 +126,21 @@ function tick() {
   counter += 1;
 }
 
+var regressionTimer = null;
+function setRegressionTarget(source) {
+  ori_ctx.drawImage(source, 0, 0, sz, sz);
+  oridata = ori_ctx.getImageData(0, 0, sz, sz);
+}
+
+function startRegression() {
+  if (!regressionTimer) regressionTimer = setInterval(tick, 1);
+}
+
+function stopRegression() {
+  clearInterval(regressionTimer);
+  regressionTimer = null;
+}
+
 function reload() {
   counter = 0;
   eval($("#layerdef").val());
@@ -140,27 +157,21 @@ var ori_canvas, nn_canvas, ori_ctx, nn_ctx, oridata;
 var sz = 200; // size of our drawing area
 var counter = 0;
 $(function() {
-    // dynamically load lena image into original image canvas
-    var image = new Image();
-    //image.src = "lena.png";
-    image.onload = function() {
+    ori_canvas = document.getElementById('canv_original');
+    nn_canvas = document.getElementById('canv_net');
+    ori_canvas.width = sz;
+    ori_canvas.height = sz;
+    nn_canvas.width = sz;
+    nn_canvas.height = sz;
 
-      ori_canvas = document.getElementById('canv_original');
-      nn_canvas = document.getElementById('canv_net');
-      ori_canvas.width = sz;
-      ori_canvas.height = sz;
-      nn_canvas.width = sz;
-      nn_canvas.height = sz;
-
-      ori_ctx = ori_canvas.getContext("2d");
-      nn_ctx = nn_canvas.getContext("2d");
-      ori_ctx.drawImage(image, 0, 0, sz, sz);
-      oridata = ori_ctx.getImageData(0, 0, sz, sz); // grab the data pointer. Our dataset.
-
-      // start the regression!
-      setInterval(tick, 1);
-    }
-    image.src = "../assets/img/regression.png";
+    ori_ctx = ori_canvas.getContext("2d");
+    nn_ctx = nn_canvas.getContext("2d");
+    ori_ctx.fillStyle = "#071421";
+    ori_ctx.fillRect(0, 0, sz, sz);
+    ori_ctx.fillStyle = "#eefaff";
+    ori_ctx.font = "14px Arial";
+    ori_ctx.textAlign = "center";
+    ori_ctx.fillText("Start camera for live input", sz / 2, sz / 2);
 
     // init put text into textarea
     $("#layerdef").val(t);
@@ -186,9 +197,9 @@ $(function() {
       fr.onload = function(ev2) {
         var image = new Image();
         image.onload = function(){
-          ori_ctx.drawImage(image, 0, 0, sz, sz);
-          oridata = ori_ctx.getImageData(0, 0, sz, sz);
+          setRegressionTarget(image);
           reload();
+          startRegression();
         }
         image.src = ev2.target.result;
       };
@@ -197,9 +208,9 @@ $(function() {
 
     $(document).on('click','#gallery img',function(){
       var src = $(this).attr('src');
-      ori_ctx.drawImage(this, 0, 0, sz, sz);
-      oridata = ori_ctx.getImageData(0, 0, sz, sz);
+      setRegressionTarget(this);
       reload();
+      startRegression();
     });
 });
 
@@ -308,9 +319,9 @@ canvas {
 <body>
 
 <div id="wrap">
-<h1><a href="http://cs.stanford.edu/people/karpathy/convnetjs/">ConvnetJS</a> demo: Image "Painting"</h1>
+<h1><a href="http://cs.stanford.edu/people/karpathy/convnetjs/">ConvnetJS</a> demo: Live Camera Image Regression</h1>
 
-<p>This demo that treats the pixels of an image as a learning problem: it takes the (x,y) position on a grid and learns to predict the color at that point using regression to (r,g,b). It's a bit like compression, since the image information is encoded in the weights of the network, but almost certainly not of practical kind :)</p>
+<p>The network learns to reproduce the live camera frame from each pixel's (x,y) position and its (r,g,b) color. Start the camera below: the live feed becomes the regression target and updates continuously while the network output tries to catch up.</p>
 <p>
   Note that the entire ConvNetJS definition is shown in textbox below and it gets eval()'d to create the network, so feel free to fiddle with the parameters and hit "reload". I found that, empirically and interestingly, deeper networks tend to work much better on this task given a fixed parameter budget.
 </p>
@@ -324,9 +335,8 @@ canvas {
       <div id="rppg-bpm" class="rppg-reading" aria-live="polite">-- <span>BPM</span></div>
       <p id="rppg-status" class="rppg-status" role="status">Camera is off. Start to begin a measurement.</p>
       <div class="rppg-controls">
-        <button id="rppg-start" type="button">Start camera</button>
+        <button id="rppg-start" type="button">Start camera and regression</button>
         <button id="rppg-stop" type="button" disabled>Stop camera</button>
-        <button id="rppg-capture" type="button" disabled>Use camera frame for image regression</button>
         <button id="rppg-clear" type="button">Clear session data</button>
       </div>
     </div>
@@ -336,7 +346,7 @@ canvas {
       <p id="rppg-count">0 samples | 0 readings in browser memory</p>
     </div>
   </div>
-  <p class="rppg-note">Experimental estimate, not a medical device. Camera frames and measurements remain in this tab; the frame button sends a still image to the regression demo below.</p>
+  <p class="rppg-note">Experimental estimate, not a medical device. Camera frames and measurements remain in this tab. While the camera is on, its live feed is also the image-regression target below.</p>
 </section>
 
 <p>Report questions/bugs/suggestions to <a href="https://twitter.com/karpathy">@karpathy</a>.</p>
@@ -346,7 +356,7 @@ canvas {
 <input id="buttontp" type="submit" value="reload network" onclick="reload();" style="width: 200px; height: 30px;"/>
 
 <div style="float: right;">
-Choose your own image: 
+Optional still image (camera feed takes over while active):
 <input id="f" type="file" />
 </div>
 
@@ -354,7 +364,7 @@ Choose your own image:
 
 <div style="background-color: #EEE; padding: 10px; margin-top: 10px;">
 <div style="float: left; margin-left: 200px;">
-  Original Image<br>
+  Live Camera Input / Training Target<br>
   <canvas id="canv_original"></canvas>
 </div>
 <div style="float: left; margin-left: 10px;">
@@ -375,7 +385,7 @@ Choose your own image:
 
 <br><br>
 <div>
-  You can upload your own image above (click Choose File), or you can click on any of the images below to load them.
+  With the camera off, you can optionally load a still image above or click a saved snapshot below.
 </div>
 <div id="gallery">
   <!-- <img src="../assets/img/cat.jpg" class="ci" />
@@ -445,7 +455,6 @@ Choose your own image:
     const countDisplay = document.getElementById("rppg-count");
     const startButton = document.getElementById("rppg-start");
     const stopButton = document.getElementById("rppg-stop");
-    const captureButton = document.getElementById("rppg-capture");
     const recentSamples = [];
     const maxStoredSamples = 6000;
     const maxStoredReadings = 300;
@@ -542,6 +551,7 @@ Choose your own image:
       if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       const now = performance.now();
       workContext.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
+      setRegressionTarget(video);
       const x = Math.floor(workCanvas.width * 0.25);
       const y = Math.floor(workCanvas.height * 0.12);
       const width = Math.floor(workCanvas.width * 0.5);
@@ -610,8 +620,9 @@ Choose your own image:
         });
         video.srcObject = cameraStream;
         await video.play();
+        setRegressionTarget(video);
+        startRegression();
         stopButton.disabled = false;
-        captureButton.disabled = false;
         lastAnalysis = 0;
         setStatus("Camera on. Center your forehead and hold still.");
         frameTimer = window.setInterval(processFrame, 50);
@@ -619,9 +630,9 @@ Choose your own image:
         cameraStream?.getTracks().forEach(track => track.stop());
         cameraStream = null;
         video.srcObject = null;
+        stopRegression();
         startButton.disabled = false;
         stopButton.disabled = true;
-        captureButton.disabled = true;
         setStatus(`Could not start camera: ${error.message}`);
       }
     }
@@ -632,24 +643,18 @@ Choose your own image:
       cameraStream?.getTracks().forEach(track => track.stop());
       cameraStream = null;
       video.srcObject = null;
+      stopRegression();
       recentSamples.length = 0;
       lastReadingAt = 0;
       bpmDisplay.innerHTML = '-- <span>BPM</span>';
       drawSignal([]);
       startButton.disabled = false;
       stopButton.disabled = true;
-      captureButton.disabled = true;
       setStatus("Camera is off. Session data stays in memory until cleared or this tab closes.");
     }
 
     startButton.addEventListener("click", startCamera);
     stopButton.addEventListener("click", stopCamera);
-    captureButton.addEventListener("click", () => {
-      if (!cameraStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !ori_ctx) return;
-      ori_ctx.drawImage(video, 0, 0, sz, sz);
-      oridata = ori_ctx.getImageData(0, 0, sz, sz);
-      reload();
-    });
     document.getElementById("rppg-clear").addEventListener("click", () => {
       rppgData.samples.length = 0;
       rppgData.readings.length = 0;
