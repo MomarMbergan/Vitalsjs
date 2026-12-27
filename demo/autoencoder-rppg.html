@@ -522,6 +522,9 @@
       window.addEventListener("pagehide", stopCamera);
       window.addEventListener("resize", () => draw(windowSamples.map(item => item.value)));
       draw([]);
+      if (new URLSearchParams(window.location.search).has("autostart")) {
+        startCamera();
+      }
     })();
   </script>
 </body>
