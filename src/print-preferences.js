@@ -88,10 +88,12 @@ const PrintPreferencesManager = {
     widget.innerHTML = `
       <div style="
         position: fixed;
-        bottom: 20px;
-        left: 20px;
+        top: 48px;
+        left: 10px;
         width: 400px;
+        max-width: calc(100vw - 20px);
         max-height: 500px;
+        overflow-y: auto;
         background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
         border: 2px solid #0099ff;
         border-radius: 12px;
@@ -187,6 +189,11 @@ const PrintPreferencesManager = {
     document.body.appendChild(widget);
     
     // Setup event listeners
+    document.getElementById('agent-dropdown-trigger').addEventListener('click', () => {
+      const container = document.getElementById('agent-widget-container');
+      this.toggleWidget(container.style.display === 'none');
+    });
+
     document.getElementById('agent-widget-close').addEventListener('click', () => {
       this.toggleWidget(false);
     });
@@ -215,6 +222,7 @@ const PrintPreferencesManager = {
     const container = document.getElementById('agent-widget-container');
     if (container) {
       container.style.display = show ? 'block' : 'none';
+      document.getElementById('agent-dropdown-trigger').setAttribute('aria-expanded', String(show));
     }
   },
 
@@ -301,7 +309,7 @@ const PrintPreferencesManager = {
     }
 
     if (options) options.style.display = 'block';
-    this.toggleWidget(true);
+    this.toggleWidget(false);
   },
 
   // ============================================================================
