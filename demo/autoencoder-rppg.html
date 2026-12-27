@@ -67,8 +67,8 @@
     .dashboard{display:grid;grid-template-columns:1fr;gap:10px;width:95%;max-width:1300px;margin:0 auto}
     .panel{background:var(--panel-bg);border-radius:var(--panel-radius);padding:10px;backdrop-filter:blur(2px)}
     .panel h3{margin:0 0 8px 0;font-weight:700;font-size:22px}
-    /* Make canvas responsive while keeping visual size similar */
-    canvas.chart{width:100%;max-height:240px;height:auto;background:rgba(0,0,0,0.05);border-radius:var(--panel-radius);display:block}
+    .chart-container{position:relative;width:100%;height:220px}
+    canvas.chart{width:100%;height:100%;background:rgba(0,0,0,0.05);border-radius:var(--panel-radius);display:block}
 
     /* Thermal colorbar */
     .colorbar{
@@ -133,19 +133,19 @@
 
       <div class="panel">
         <h3>Heart Rate</h3>
-        <canvas id="rppgChart" class="chart"></canvas>
+        <div class="chart-container"><canvas id="rppgChart" class="chart"></canvas></div>
         <div class="colorbar"></div>
       </div>
 
       <div class="panel">
         <h3>EEG</h3>
-        <canvas id="eegChart" class="chart"></canvas>
+        <div class="chart-container"><canvas id="eegChart" class="chart"></canvas></div>
         <div class="colorbar"></div>
       </div>
 
       <div class="panel">
         <h3>rPPG</h3>
-        <canvas id="rppgFFT" class="chart"></canvas>
+        <div class="chart-container"><canvas id="rppgFFT" class="chart"></canvas></div>
         <div class="colorbar"></div>
       </div>
 
@@ -163,7 +163,7 @@
 
       <div class="panel">
         <h3>CPU/GPU</h3>
-        <canvas id="sysFlow" class="chart"></canvas>
+        <div class="chart-container"><canvas id="sysFlow" class="chart"></canvas></div>
       </div>
 
     </div>
@@ -180,15 +180,14 @@
 </div>
 
 <!-- Libs -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-<script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+<script src="../chart.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
-<script src="https://cdn.jsdelivr.net/npm/d3-sankey@0.12.3/dist/d3-sankey.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script async src="https://cdn.jsdelivr.net/npm/d3-sankey@0.12.3/dist/d3-sankey.min.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
 <!-- JSZip to bundle all auto-download artifacts into one ZIP (avoids browser multiple-download blocking) -->
-<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
 <script>
 /* ============================
@@ -206,7 +205,10 @@ const overlay = document.getElementById('overlay');
 const octx = overlay.getContext('2d');
 
 let rData = [];     // rPPG time series (green channel samples)
-let eegData = [];   // EEG mock time series
+let eegData = Array.from({length:300}, (_,index)=>{
+  const t = performance.now() - (300-index)*50;
+  return Math.sin(t/120)*50 + Math.sin(t/240)*25;
+});   // EEG mock time series
 let currentMetrics = { freqFusion: 0, peakFusion: 0, coherence: 0 };
 
 const statusBadge = document.getElementById('statusBadge');
@@ -336,10 +338,20 @@ const eegCtx = document.getElementById('eegChart').getContext('2d');
 const eegChart = new Chart(eegCtx, {
   type:'line',
   data:{ labels:Array(300).fill(''), datasets:[{
-    label:'EEG', data:Array(300).fill(0), borderWidth:2, pointRadius:0, fill:true,
-    segment:{ borderColor:ctx=>thermalColor(ctx.p0.parsed.y,-150,150), backgroundColor:'rgba(255,255,255,0.03)' }
+    label:'EEG', data:Array(300).fill(0), borderColor:'#00E5FF', backgroundColor:'rgba(0,229,255,0.12)', borderWidth:2, pointRadius:0, fill:true,
+    segment:{ borderColor:ctx=>thermalColor(ctx.p0.parsed.y,-150,150), backgroundColor:'rgba(0,229,255,0.12)' }
   }]},
-  options:{ animation:false, elements:{ line:{ tension:0.5 } }, scales:{ y:{ min:-150, max:150 } }, plugins:{ legend:{ display:false } } }
+  options:{
+    animation:false,
+    responsive:true,
+    maintainAspectRatio:false,
+    elements:{ line:{ tension:0.5 } },
+    scales:{
+      x:{ ticks:{ color:'#b8d5e3', maxTicksLimit:8 }, grid:{ color:'rgba(255,255,255,0.08)' } },
+      y:{ min:-150, max:150, ticks:{ color:'#b8d5e3' }, grid:{ color:'rgba(255,255,255,0.12)' } }
+    },
+    plugins:{ legend:{ display:false } }
+  }
 });
 
 const rppgFFTCtx = document.getElementById('rppgFFT').getContext('2d');
@@ -365,8 +377,9 @@ const sysFlowChart = new Chart(sysFlowCtx, {
 /* ============================
    Alluvial (Sankey) with iron-bow glow
    ============================ */
-const sankeySvg = d3.select('#alluvial');
+const sankeySvg = typeof d3 === 'undefined' ? null : d3.select('#alluvial');
 function renderAlluvial(flux){
+  if(!sankeySvg || typeof d3.sankey !== 'function') return;
   const sankeyWidth = document.getElementById('alluvial').clientWidth;
   const sankeyHeight = 220;
   const sankey = d3.sankey().nodeWidth(12).nodePadding(14).size([sankeyWidth, sankeyHeight]);
