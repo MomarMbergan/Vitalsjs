@@ -8,7 +8,7 @@
 <head>
 <title>Biometric Network</title>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="stylesheet" href="assets/css/main.css" />
 <link rel="stylesheet" href="src/main.css">
 <link rel="icon" type="image/png" href="logo.png">
@@ -103,23 +103,124 @@
         color: rgba(255, 255, 255, 0.55);
     }
 
-    @media (max-width: 736px) {
+    @media screen and (max-width: 1100px), screen and (max-height: 600px) {
+        html,
+        body {
+            height: auto;
+            min-height: 100%;
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+
+        #wrapper {
+            position: relative;
+            top: auto;
+            left: auto;
+            width: 100%;
+            height: auto;
+            min-height: 100vh;
+            min-height: 100dvh;
+            overflow: visible;
+        }
+
+        #main {
+            position: relative;
+            height: auto;
+            min-height: 0;
+            overflow: visible;
+        }
+
+        #slideshow-container {
+            height: 100vh;
+            height: 100dvh;
+        }
+
+        #slideshow-container img {
+            max-height: 90vh;
+            max-height: 90dvh;
+        }
+
+        .agent-trigger-link {
+            top: max(10px, env(safe-area-inset-top));
+            left: max(10px, env(safe-area-inset-left));
+        }
+    }
+
+    @media screen and (max-width: 980px) {
+        #header nav.main-nav {
+            width: 100%;
+            gap: 5px;
+        }
+
         #header nav.main-nav ul {
-            width: calc(100vw - 3rem);
+            width: 100%;
+            max-width: 100%;
+            flex-direction: row;
         }
 
         #header nav.main-nav ul li {
-            flex: 1 1 16.666%;
+            flex: 1 1 0;
+            min-width: 0;
+            border-left: 1px solid #ffffff;
             border-top: 0;
+        }
+
+        #header nav.main-nav ul li:first-child {
+            border-left: 0;
         }
 
         #header nav.main-nav ul li a,
         #header nav.main-nav ul li .nav-placeholder {
             min-width: 0;
             width: 100%;
-            padding: 0 0.15rem;
-            font-size: 0.55rem;
-            letter-spacing: 0.05rem;
+            height: auto;
+            min-height: 2.75rem;
+            line-height: 1.1;
+            padding: 4px 2px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(0.6rem, 2vw, 0.75rem);
+            letter-spacing: clamp(0.01rem, 0.2vw, 0.08rem);
+            overflow-wrap: anywhere;
+        }
+    }
+
+    @media screen and (max-width: 480px) {
+        #header > * {
+            margin-top: 1.25rem;
+        }
+
+        #header > *:before {
+            top: calc(-1.25rem - 1px);
+            height: calc(1.25rem + 1px);
+        }
+
+        #header nav.main-nav ul li a,
+        #header nav.main-nav ul li .nav-placeholder {
+            font-size: clamp(0.5rem, 2vw, 0.55rem);
+            letter-spacing: 0;
+        }
+
+        .agent-trigger-link {
+            max-width: calc(100vw - 20px);
+            font-size: 10px;
+            min-height: 44px;
+            padding: 8px;
+        }
+
+        .agent-trigger-full {
+            display: none;
+        }
+
+        #agent-dropdown-trigger .agent-trigger-mobile {
+            display: inline;
+        }
+
+        .prev,
+        .next {
+            padding: 10px;
+            font-size: 18px;
         }
     }
     
@@ -359,6 +460,10 @@
     .agent-trigger-link[aria-expanded="true"] {
         background: rgba(0, 200, 255, 1);
     }
+
+    .agent-trigger-mobile {
+        display: none;
+    }
 </style>
 <noscript>
     <link rel="stylesheet" href="assets/css/noscript.css" />
@@ -372,8 +477,8 @@
     <div class="print-loading" id="printLoading">Processing...</div>
 
     <button type="button" class="agent-trigger-link" id="agent-dropdown-trigger"
-        aria-expanded="false" aria-controls="agent-widget-container"
-        title="Show or hide Biometric Agent">🤖 Biometric Agent ▾</button>
+        aria-label="Biometric Agent menu" aria-expanded="false" aria-controls="agent-widget-container"
+        title="Show or hide Biometric Agent">🤖 <span class="agent-trigger-full">Biometric Agent ▾</span><span class="agent-trigger-mobile">Agent ▾</span></button>
 
     <div hidden aria-hidden="true">
         <span id="hrValue"></span>

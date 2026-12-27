@@ -92,7 +92,8 @@ const PrintPreferencesManager = {
         left: 10px;
         width: 400px;
         max-width: calc(100vw - 20px);
-        max-height: 500px;
+        max-height: calc(100vh - 64px);
+        max-height: calc(100dvh - 64px);
         overflow-y: auto;
         background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
         border: 2px solid #0099ff;
