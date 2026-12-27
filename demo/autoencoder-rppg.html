@@ -64,9 +64,11 @@
       margin:64px 0;
       overflow:visible;pointer-events:auto;
     }
-    .dashboard{display:grid;grid-template-columns:1fr;gap:10px;width:95%;max-width:1300px;margin:0 auto}
-    .panel{background:var(--panel-bg);border-radius:var(--panel-radius);padding:10px;backdrop-filter:blur(2px)}
+    .dashboard{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:95%;max-width:1300px;margin:0 auto}
+    .panel{min-width:0;background:var(--panel-bg);border-radius:var(--panel-radius);padding:10px;backdrop-filter:blur(2px)}
     .panel h3{margin:0 0 8px 0;font-weight:700;font-size:22px}
+    .autoencoder-panel{grid-column:1/-1;min-width:0}
+    #autoencoderFrame{display:block;width:100%;min-height:900px;border:0;border-radius:8px;background:#fff}
     .chart-container{position:relative;width:100%;height:220px}
     canvas.chart{width:100%;height:100%;background:rgba(0,0,0,0.05);border-radius:var(--panel-radius);display:block}
 
@@ -99,9 +101,11 @@
     @media (max-width:600px){
       .footer .sliders{grid-template-columns:1fr}
       .panel h3{font-size:18px}
+      #togglePanel{right:-42px}
+      #togglePanel.open{right:12px}
     }
-    @media (min-width:768px){.dashboard{grid-template-columns:1fr 1fr}}
-    @media (min-width:1200px){.dashboard{grid-template-columns:1fr 1fr 1fr}}
+    @media (min-width:768px){.dashboard{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media (min-width:1200px){.dashboard{grid-template-columns:repeat(3,minmax(0,1fr))}}
   </style>
 </head>
 <body>
@@ -164,6 +168,15 @@
       <div class="panel">
         <h3>CPU/GPU</h3>
         <div class="chart-container"><canvas id="sysFlow" class="chart"></canvas></div>
+      </div>
+
+      <div class="panel autoencoder-panel">
+        <h3>MNIST Autoencoder</h3>
+        <iframe
+          id="autoencoderFrame"
+          src="autoencoder/demo/autoencoder.html"
+          title="Interactive MNIST autoencoder training and network visualization"
+          loading="lazy"></iframe>
       </div>
 
     </div>
@@ -952,6 +965,22 @@ window.addEventListener('pagehide', ()=>{
 });
 
 window.addEventListener('load', ()=>{ if(window.MathJax?.typeset) MathJax.typeset(); });
+
+const autoencoderFrame = document.getElementById('autoencoderFrame');
+autoencoderFrame.addEventListener('load', ()=>{
+  const frameDocument = autoencoderFrame.contentDocument;
+  if(!frameDocument) return;
+
+  const fitFrame = ()=>{
+    autoencoderFrame.style.height =
+      `${Math.max(900, frameDocument.documentElement.scrollHeight)}px`;
+  };
+
+  fitFrame();
+  if(window.ResizeObserver){
+    new ResizeObserver(fitFrame).observe(frameDocument.documentElement);
+  }
+});
 </script>
 </body>
 </html>
