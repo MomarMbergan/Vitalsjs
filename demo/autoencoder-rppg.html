@@ -74,9 +74,9 @@
     }
 
     header {
-      display: flex;
+      display: grid;
+      grid-template-columns: minmax(170px, .65fr) minmax(0, 1.35fr);
       align-items: center;
-      justify-content: space-between;
       gap: 16px;
       padding: 14px 18px;
     }
@@ -103,6 +103,31 @@
       font-weight: 700;
       letter-spacing: .12em;
       text-transform: uppercase;
+    }
+
+    .spectrum {
+      min-width: 0;
+    }
+
+    .spectrum h2 {
+      margin: 0 0 4px;
+      color: #b8d5e3;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .spectrum-plot {
+      position: relative;
+      width: 100%;
+      height: clamp(90px, 14vh, 150px);
+    }
+
+    #eeg-chart {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, .05);
+      border-radius: 8px;
     }
 
     footer {
@@ -158,7 +183,11 @@
 
       header {
         align-items: flex-start;
-        flex-direction: column;
+        grid-template-columns: 1fr;
+      }
+
+      .spectrum-plot {
+        height: clamp(90px, 16vh, 130px);
       }
 
       footer {
@@ -177,11 +206,16 @@
         <p class="eyebrow">Live camera</p>
         <h1>Camera preview</h1>
       </div>
-      <p class="muted">Your camera stream stays in this tab.</p>
+      <div class="spectrum">
+        <h2>Camera waveform · green channel</h2>
+        <div class="spectrum-plot">
+          <canvas id="eeg-chart" aria-label="Camera green-channel intensity plot"></canvas>
+        </div>
+      </div>
     </header>
 
     <footer>
-      <p id="status" role="status">Camera is off. Start to view the live stream.</p>
+      <p id="status" role="status">Camera is off. Start to view the live stream and waveform.</p>
       <div class="controls">
         <button id="start" type="button">Start camera</button>
         <button id="stop" type="button" disabled>Stop camera</button>
@@ -189,6 +223,7 @@
     </footer>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
     (() => {
       "use strict";
@@ -197,7 +232,102 @@
       const status = document.getElementById("status");
       const startButton = document.getElementById("start");
       const stopButton = document.getElementById("stop");
+      const signal = [];
+      const workCanvas = document.createElement("canvas");
+      const workContext = workCanvas.getContext("2d", { willReadFrequently: true });
+      workCanvas.width = 64;
+      workCanvas.height = 48;
       let cameraStream = null;
+      let videoFrameId = null;
+      let animationFrameId = null;
+
+      function thermalColor(value, min, max) {
+        const t = Number.isFinite(value) ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
+        if (t < 0.25) {
+          const q = t / 0.25;
+          return `rgb(${Math.round(30 * (1 - q))},${Math.round(95 + 160 * q)},255)`;
+        }
+        if (t < 0.5) {
+          const q = (t - 0.25) / 0.25;
+          return `rgb(${Math.round(255 * q)},255,${Math.round(255 - 255 * q)})`;
+        }
+        if (t < 0.75) {
+          const q = (t - 0.5) / 0.25;
+          return `rgb(255,${Math.round(234 - 90 * q)},${Math.round(90 * q)})`;
+        }
+        const q = (t - 0.75) / 0.25;
+        return `rgb(255,${Math.round(144 - 144 * q)},${Math.round(51 - 51 * q)})`;
+      }
+
+      const eegChart = typeof Chart === "undefined" ? null : new Chart(document.getElementById("eeg-chart").getContext("2d"), {
+        type: "line",
+        data: {
+          labels: Array(300).fill(""),
+          datasets: [{
+            label: "Camera green channel",
+            data: Array(300).fill(0),
+            borderWidth: 2,
+            pointRadius: 0,
+            fill: true,
+            segment: {
+              borderColor: chartContext => thermalColor(chartContext.p0.parsed.y, -150, 150),
+              backgroundColor: "rgba(255,255,255,0.03)"
+            }
+          }]
+        },
+        options: {
+          animation: false,
+          responsive: true,
+          maintainAspectRatio: false,
+          elements: { line: { tension: 0.5 } },
+          scales: { y: { min: -150, max: 150 } },
+          plugins: { legend: { display: false } }
+        }
+      });
+      if (!eegChart) console.error("Chart.js failed to load; the camera waveform plot is unavailable.");
+
+      function updateSignalChart() {
+        if (eegChart) {
+          eegChart.data.datasets[0].data = signal.slice(-300);
+          eegChart.update();
+        }
+      }
+
+      function scheduleFrame() {
+        if (!cameraStream) return;
+        if (typeof video.requestVideoFrameCallback === "function") {
+          videoFrameId = video.requestVideoFrameCallback(processCameraFrame);
+        } else {
+          animationFrameId = window.requestAnimationFrame(processCameraFrame);
+        }
+      }
+
+      function processCameraFrame() {
+        videoFrameId = null;
+        animationFrameId = null;
+        if (!cameraStream) return;
+
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          try {
+            workContext.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
+            const pixels = workContext.getImageData(0, 0, workCanvas.width, workCanvas.height).data;
+            let greenTotal = 0;
+            for (let index = 1; index < pixels.length; index += 4) {
+              greenTotal += pixels[index];
+            }
+            signal.push(greenTotal / (pixels.length / 4) - 128);
+            if (signal.length > 300) signal.shift();
+            updateSignalChart();
+          } catch (error) {
+            console.error("Could not read camera frame for the waveform.", error);
+            stopCamera();
+            setStatus(`Could not read camera frame: ${error.message}`);
+            return;
+          }
+        }
+
+        scheduleFrame();
+      }
 
       function setStatus(message) {
         status.textContent = message;
@@ -243,7 +373,10 @@
           if (cameraStream !== stream) return;
           startButton.disabled = true;
           stopButton.disabled = false;
-          setStatus("Camera is live.");
+          signal.length = 0;
+          updateSignalChart();
+          setStatus("Camera is live. Waveform uses the camera's green-channel pixels.");
+          scheduleFrame();
         } catch (error) {
           cameraStream?.getTracks().forEach(track => track.stop());
           cameraStream = null;
@@ -257,11 +390,21 @@
       function stopCamera() {
         const stream = cameraStream;
         cameraStream = null;
+        if (videoFrameId !== null && typeof video.cancelVideoFrameCallback === "function") {
+          video.cancelVideoFrameCallback(videoFrameId);
+        }
+        if (animationFrameId !== null) {
+          window.cancelAnimationFrame(animationFrameId);
+        }
+        videoFrameId = null;
+        animationFrameId = null;
         stream?.getTracks().forEach(track => track.stop());
         video.srcObject = null;
+        signal.length = 0;
+        updateSignalChart();
         startButton.disabled = false;
         stopButton.disabled = true;
-        setStatus("Camera is off. Start to view the live stream.");
+        setStatus("Camera is off. Start to view the live stream and waveform.");
       }
 
       startButton.addEventListener("click", startCamera);
