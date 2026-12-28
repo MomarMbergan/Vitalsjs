@@ -529,8 +529,8 @@
                     <li><a href="./demo/rldemo.html">RL</a></li>
                     <li><a href="./demo/speedtest.html">SPEED</a></li>
                     <li><a href="./demo/trainers.html">TRAINER</a></li>
-                    <li><span class="nav-placeholder">UNLINKED 1</span></li>
-                    <li><span class="nav-placeholder">UNLINKED 2</span></li>
+                    <li><a href="#" id="ramdButton">RAMD</a></li>
+                    <li><a href="#" id="netButton">Net</a></li>
                 </ul>
             </nav>
         </header>
@@ -1061,6 +1061,180 @@
         };
     </script>
     <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+
+    <script>
+        (function() {
+            const ramdButton = document.getElementById('ramdButton');
+            if (!ramdButton) return;
+
+            function readStorage(storage) {
+                const snapshot = {};
+                for (let index = 0; index < storage.length; index++) {
+                    const key = storage.key(index);
+                    if (key !== null) snapshot[key] = storage.getItem(key);
+                }
+                return snapshot;
+            }
+
+            ramdButton.addEventListener('click', function(event) {
+                event.preventDefault();
+
+                if (!window.confirm(
+                    "RAMD will download this page's available JavaScript memory metrics and this site's local/session storage, then clear that storage and reload this page. The export can include personal data. Continue?"
+                )) return;
+
+                let localData;
+                let sessionData;
+                try {
+                    localData = readStorage(window.localStorage);
+                    sessionData = readStorage(window.sessionStorage);
+                } catch (error) {
+                    window.alert("Could not read this site's browser storage: " + error.message);
+                    return;
+                }
+
+                const memory = window.performance && window.performance.memory;
+                const report = [
+                    'RAMD browser memory and site data export',
+                    'Generated: ' + new Date().toISOString(),
+                    'Page: ' + window.location.href,
+                    '',
+                    'JavaScript heap metrics (bytes):',
+                    memory
+                        ? JSON.stringify({
+                            usedJSHeapSize: memory.usedJSHeapSize,
+                            totalJSHeapSize: memory.totalJSHeapSize,
+                            jsHeapSizeLimit: memory.jsHeapSizeLimit
+                        }, null, 2)
+                        : 'Unavailable in this browser.',
+                    'This is not a raw browser RAM dump; web pages cannot access process memory.',
+                    '',
+                    'localStorage:',
+                    JSON.stringify(localData, null, 2),
+                    '',
+                    'sessionStorage:',
+                    JSON.stringify(sessionData, null, 2)
+                ].join('\n');
+
+                const downloadUrl = URL.createObjectURL(new Blob([report], { type: 'text/plain' }));
+                const downloadLink = document.createElement('a');
+                downloadLink.href = downloadUrl;
+                downloadLink.download = 'ramd-browser-report-' + Date.now() + '.txt';
+                document.body.appendChild(downloadLink);
+                downloadLink.click();
+                downloadLink.remove();
+                window.setTimeout(function() {
+                    URL.revokeObjectURL(downloadUrl);
+                }, 60000);
+
+                ramdButton.textContent = 'RAMD - clearing...';
+                window.setTimeout(function() {
+                    try {
+                        window.localStorage.clear();
+                        window.sessionStorage.clear();
+                    } catch (error) {
+                        window.alert("The report was downloaded, but browser storage could not be fully cleared: " + error.message);
+                        ramdButton.textContent = 'RAMD';
+                        return;
+                    }
+                    window.location.reload();
+                }, 1000);
+            });
+        })();
+    </script>
+
+    <script>
+        (function() {
+            const netButton = document.getElementById('netButton');
+            if (!netButton) return;
+
+            netButton.addEventListener('click', function(event) {
+                event.preventDefault();
+                if (!window.confirm(
+                    "Net will download browser-reported connection details and page resource byte/timing metadata. It will not include IP addresses, raw packets, or response contents, which browsers do not expose to page scripts. Continue?"
+                )) return;
+
+                const connection = navigator.connection ||
+                    navigator.mozConnection ||
+                    navigator.webkitConnection;
+                const resources = performance.getEntriesByType('resource').map(function(entry) {
+                    let origin = 'Unavailable';
+                    try {
+                        origin = new URL(entry.name).origin;
+                    } catch (error) {
+                        // Keep malformed or browser-internal resource identifiers out of the report.
+                    }
+                    return {
+                        origin: origin,
+                        transferSizeBytes: entry.transferSize,
+                        encodedBodySizeBytes: entry.encodedBodySize,
+                        decodedBodySizeBytes: entry.decodedBodySize,
+                        durationMs: Math.round(entry.duration * 100) / 100
+                    };
+                });
+                const totals = resources.reduce(function(sum, resource) {
+                    sum.transferSizeBytes += resource.transferSizeBytes || 0;
+                    sum.encodedBodySizeBytes += resource.encodedBodySizeBytes || 0;
+                    sum.decodedBodySizeBytes += resource.decodedBodySizeBytes || 0;
+                    return sum;
+                }, {
+                    transferSizeBytes: 0,
+                    encodedBodySizeBytes: 0,
+                    decodedBodySizeBytes: 0
+                });
+                const report = [
+                    'Browser network diagnostics',
+                    'Generated: ' + new Date().toISOString(),
+                    'Page origin: ' + window.location.origin,
+                    '',
+                    'Browser/device connection data:',
+                    JSON.stringify({
+                        online: navigator.onLine,
+                        connectionType: connection && connection.type || 'Unavailable',
+                        effectiveType: connection && connection.effectiveType || 'Unavailable',
+                        downlinkMbps: connection && Number.isFinite(connection.downlink)
+                            ? connection.downlink
+                            : 'Unavailable',
+                        roundTripTimeMs: connection && Number.isFinite(connection.rtt)
+                            ? connection.rtt
+                            : 'Unavailable',
+                        dataSaverEnabled: connection && typeof connection.saveData === 'boolean'
+                            ? connection.saveData
+                            : 'Unavailable',
+                        userAgent: navigator.userAgent,
+                        platform: navigator.userAgentData && navigator.userAgentData.platform ||
+                            navigator.platform ||
+                            'Unavailable',
+                        deviceMemoryGb: Number.isFinite(navigator.deviceMemory)
+                            ? navigator.deviceMemory
+                            : 'Unavailable',
+                        hardwareConcurrency: Number.isFinite(navigator.hardwareConcurrency)
+                            ? navigator.hardwareConcurrency
+                            : 'Unavailable'
+                    }, null, 2),
+                    '',
+                    'Observed page resource byte totals (bytes; may be unavailable for cached or cross-origin resources):',
+                    JSON.stringify(totals, null, 2),
+                    '',
+                    'Observed page resource metadata (origin only; no paths or query strings):',
+                    JSON.stringify(resources, null, 2),
+                    '',
+                    'Limitations: browsers do not expose local/public IP addresses, raw TCP/IP packets, or response payload bytes to page scripts. Byte counts are browser-reported resource size metadata, not a live packet capture.'
+                ].join('\n');
+
+                const downloadUrl = URL.createObjectURL(new Blob([report], { type: 'text/plain' }));
+                const downloadLink = document.createElement('a');
+                downloadLink.href = downloadUrl;
+                downloadLink.download = 'net-browser-diagnostics-' + Date.now() + '.txt';
+                document.body.appendChild(downloadLink);
+                downloadLink.click();
+                downloadLink.remove();
+                window.setTimeout(function() {
+                    URL.revokeObjectURL(downloadUrl);
+                }, 60000);
+            });
+        })();
+    </script>
 
     <div id="alleqs">
         $$ Cholesterol $$
