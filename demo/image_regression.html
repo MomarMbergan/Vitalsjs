@@ -22,38 +22,21 @@ body {
   padding: 20px;
   background: transparent;
 }
-#camera-background {
+#rppg-camera {
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
   object-fit: cover;
   opacity: 0;
   transition: opacity 250ms ease;
   pointer-events: none;
   z-index: 0;
+  transform: scaleX(-1);
 }
-#camera-background.is-active {
+#rppg-camera.is-active {
   opacity: 0.35;
-}
-#camera-controls {
-  position: fixed;
-  top: 12px;
-  right: 12px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.72);
-  color: white;
-}
-#camera-controls button {
-  padding: 7px 12px;
-}
-#camera-status {
-  font-size: 13px;
 }
 </style>
 
@@ -289,14 +272,6 @@ canvas {
   gap: 16px;
   align-items: center;
 }
-.rppg-video {
-  width: 100%;
-  max-height: 240px;
-  border-radius: 8px;
-  background: #071421;
-  object-fit: cover;
-  transform: scaleX(-1);
-}
 .rppg-reading {
   color: #6fffe0;
   font-size: 48px;
@@ -354,67 +329,7 @@ canvas {
 
 <body>
 
-<video id="camera-background" autoplay muted playsinline aria-hidden="true"></video>
-<div id="camera-controls" role="group" aria-label="Camera controls">
-  <button id="start-camera" type="button">Start camera</button>
-  <button id="stop-camera" type="button" disabled>Stop camera</button>
-  <span id="camera-status" role="status" aria-live="polite">Camera off</span>
-</div>
-<script>
-  (function() {
-    var cameraVideo = document.getElementById('camera-background');
-    var startCameraButton = document.getElementById('start-camera');
-    var stopCameraButton = document.getElementById('stop-camera');
-    var cameraStatus = document.getElementById('camera-status');
-    var cameraStream = null;
-
-    function stopCamera() {
-      if (cameraStream) {
-        cameraStream.getTracks().forEach(function(track) {
-          track.stop();
-        });
-        cameraStream = null;
-      }
-      cameraVideo.srcObject = null;
-      cameraVideo.classList.remove('is-active');
-      startCameraButton.disabled = false;
-      stopCameraButton.disabled = true;
-      cameraStatus.textContent = 'Camera off';
-    }
-
-    startCameraButton.addEventListener('click', async function() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        cameraStatus.textContent = 'Camera access requires a supported browser and secure connection.';
-        return;
-      }
-
-      startCameraButton.disabled = true;
-      cameraStatus.textContent = 'Requesting camera access…';
-      var stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-        cameraVideo.srcObject = stream;
-        await cameraVideo.play();
-        cameraStream = stream;
-        cameraVideo.classList.add('is-active');
-        stopCameraButton.disabled = false;
-        cameraStatus.textContent = 'Camera on';
-      } catch (error) {
-        if (stream) {
-          stream.getTracks().forEach(function(track) {
-            track.stop();
-          });
-        }
-        cameraVideo.srcObject = null;
-        startCameraButton.disabled = false;
-        cameraStatus.textContent = 'Camera unavailable: ' + error.message;
-      }
-    });
-
-    stopCameraButton.addEventListener('click', stopCamera);
-    window.addEventListener('pagehide', stopCamera);
-  })();
-</script>
+<video id="rppg-camera" autoplay muted playsinline aria-hidden="true"></video>
 
 <div id="wrap">
 <h1><a href="http://cs.stanford.edu/people/karpathy/convnetjs/">ConvnetJS</a> demo: Live Camera Image Regression</h1>
@@ -429,7 +344,6 @@ canvas {
   <p>Measure subtle green-channel changes from a central forehead region. Hold still in steady lighting.</p>
   <div class="rppg-layout">
     <div>
-      <video id="rppg-camera" class="rppg-video" autoplay muted playsinline aria-label="Live camera preview"></video>
       <div id="rppg-bpm" class="rppg-reading" aria-live="polite">-- <span>BPM</span></div>
       <p id="rppg-status" class="rppg-status" role="status">Camera is off. Start to begin a measurement.</p>
       <div class="rppg-controls">
@@ -444,7 +358,7 @@ canvas {
       <p id="rppg-count">0 samples | 0 readings in browser memory</p>
     </div>
   </div>
-  <p class="rppg-note">Experimental estimate, not a medical device. Camera frames and measurements remain in this tab. While the camera is on, its live feed is also the image-regression target below.</p>
+  <p class="rppg-note">Experimental estimate, not a medical device. Camera frames and measurements remain in this tab. This single camera feed powers both the page background and image-regression target.</p>
 </section>
 
 <p>Report questions/bugs/suggestions to <a href="https://twitter.com/karpathy">@karpathy</a>.</p>
@@ -718,6 +632,7 @@ Optional still image (camera feed takes over while active):
         });
         video.srcObject = cameraStream;
         await video.play();
+        video.classList.add("is-active");
         setRegressionTarget(video);
         startRegression();
         stopButton.disabled = false;
@@ -728,6 +643,7 @@ Optional still image (camera feed takes over while active):
         cameraStream?.getTracks().forEach(track => track.stop());
         cameraStream = null;
         video.srcObject = null;
+        video.classList.remove("is-active");
         stopRegression();
         startButton.disabled = false;
         stopButton.disabled = true;
@@ -741,6 +657,7 @@ Optional still image (camera feed takes over while active):
       cameraStream?.getTracks().forEach(track => track.stop());
       cameraStream = null;
       video.srcObject = null;
+      video.classList.remove("is-active");
       stopRegression();
       recentSamples.length = 0;
       lastReadingAt = 0;
