@@ -332,13 +332,7 @@ canvas {
 <video id="rppg-camera" autoplay muted playsinline aria-hidden="true"></video>
 
 <div id="wrap">
-<h1><a href="http://cs.stanford.edu/people/karpathy/convnetjs/">ConvnetJS</a> demo: Live Camera Image Regression</h1>
-
-<p>The network learns to reproduce the live camera frame from each pixel's (x,y) position and its (r,g,b) color. Start the camera below: the live feed becomes the regression target and updates continuously while the network output tries to catch up.</p>
-<p>
-  Note that the entire ConvNetJS definition is shown in textbox below and it gets eval()'d to create the network, so feel free to fiddle with the parameters and hit "reload". I found that, empirically and interestingly, deeper networks tend to work much better on this task given a fixed parameter budget.
-</p>
-
+<h1>
 <section class="rppg-monitor" aria-labelledby="rppg-title">
   <h2 id="rppg-title">Camera rPPG | heart-rate estimate</h2>
   <p>Measure subtle green-channel changes from a central forehead region. Hold still in steady lighting.</p>
