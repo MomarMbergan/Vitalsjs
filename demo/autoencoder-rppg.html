@@ -982,5 +982,96 @@ autoencoderFrame.addEventListener('load', ()=>{
   }
 });
 </script>
+
+<!-- Neon + ConvNet strip add-on: styles and script -->
+<style id="neonAddon">
+  @keyframes rgbNeon{
+    0%,100%{border-color:#ff0055;box-shadow:0 0 6px #ff0055,0 0 14px #ff0055}
+    33%{border-color:#39ff14;box-shadow:0 0 6px #39ff14,0 0 14px #39ff14}
+    66%{border-color:#00b3ff;box-shadow:0 0 6px #00b3ff,0 0 14px #00b3ff}
+  }
+  button,input[type=button],.icon-btn,#panelHandle,canvas:not(#overlay),#alluvial,#convStrip{
+    border:1px solid #ff0055;border-radius:8px;animation:rgbNeon 4s linear infinite;
+  }
+  #alluvial,#convStrip{background:transparent}
+  #convStrip{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;width:100%;margin-top:14px;padding:10px;
+    -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+  .conv-group{flex:0 0 auto;background:transparent;font-size:12px}
+  .conv-row{display:flex;gap:4px;margin-top:6px}
+  .conv-row canvas{flex:0 0 auto;image-rendering:pixelated}
+  #autoencoderFrame{background:transparent}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<script>
+(()=>{
+  const frame = document.getElementById('autoencoderFrame');
+  frame.removeAttribute('loading'); // load now so the strip fills without scrolling down
+
+  const strip = document.createElement('div');
+  strip.id = 'convStrip';
+  strip.tabIndex = 0;
+  strip.setAttribute('aria-label','ConvNet layers, scroll sideways');
+  strip.textContent = 'Waiting for ConvNet layers…';
+  document.getElementById('alluvial').after(strip);
+
+  // Transparent sections and neon controls inside the autoencoder page
+  const frameCSS = document.getElementById('neonAddon').textContent + `
+    html,body,div,table,tr,td{background:transparent!important}
+    body,h1,h2,h3,p,div,span,td{color:#fff!important}
+    textarea,input:not([type=button]),select{background:#000!important;color:#fff!important}
+    input[type=button],button{background:#000!important;color:#fff!important}`;
+
+  let signature = '';
+  function mirror(){
+    let doc;
+    try{ doc = frame.contentDocument; }catch(e){ doc = null; }
+    if(!doc || !doc.body) return;
+
+    if(!doc.getElementById('neonFrameCSS')){
+      const style = doc.createElement('style');
+      style.id = 'neonFrameCSS';
+      style.textContent = frameCSS;
+      doc.head.appendChild(style);
+    }
+
+    // Change this selector if your ConvNet section uses another id
+    const source = doc.querySelector('#visnet') || doc.body;
+    const groups = [...source.children]
+      .map(el => ({ el, canvases: el.matches('canvas') ? [el] : [...el.querySelectorAll('canvas')] }))
+      .filter(g => g.canvases.length);
+    if(!groups.length) return;
+
+    const next = groups.map(g => g.canvases.map(c => c.width+'x'+c.height).join()).join('|');
+    if(next !== signature){
+      signature = next;
+      strip.replaceChildren(...groups.map((g,i)=>{
+        const box = document.createElement('div');
+        box.className = 'conv-group';
+        const label = (g.el.innerText || '').trim().split('\n')[0] || `Layer ${i+1}`;
+        const row = document.createElement('div');
+        row.className = 'conv-row';
+        g.canvases.forEach(c=>{
+          const copy = document.createElement('canvas');
+          copy.width = c.width; copy.height = c.height;
+          copy.style.width = (c.offsetWidth || c.width) + 'px';
+          copy.style.height = (c.offsetHeight || c.height) + 'px';
+          row.appendChild(copy);
+        });
+        box.append(label, row);
+        return box;
+      }));
+    }
+
+    const copies = strip.querySelectorAll('canvas');
+    groups.flatMap(g => g.canvases).forEach((c,i)=>{
+      if(!c.width || !c.height) return;
+      const ctx = copies[i].getContext('2d');
+      ctx.clearRect(0,0,c.width,c.height);
+      ctx.drawImage(c,0,0);
+    });
+  }
+  setInterval(mirror, 250);
+})();
+</script>
 </body>
 </html>
