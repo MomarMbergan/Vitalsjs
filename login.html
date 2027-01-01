@@ -1,1295 +1,559 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>Biometric Network</title>
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Login • Scan ID (Encryption)</title>
 
-<!-- Font Awesome -->
-<link rel="stylesheet"
-href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Libraries: html5-qrcode and Tesseract.js OCR -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.9/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 
-<!-- Tesseract OCR -->
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --neon-green: #00ff66;
+      --neon-cyan: #00e5ff;
+      --hud-bg: rgba(6, 12, 10, 0.72);
+      --hud-border: rgba(0, 255, 102, 0.35);
+      --text-main: #e8fff0;
+      --text-muted: #8ab89c;
+    }
 
-<!-- Dynamsoft MRZ Scanner -->
-<script src="https://cdn.jsdelivr.net/npm/dynamsoft-mrz-scanner@3.0.1/dist/mrz-scanner.bundle.js"></script>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-<style>
-* {
-  box-sizing: border-box;
-}
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000;
+      color: var(--text-main);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
 
-html, body {
-  margin: 0;
-  padding: 0;
-  min-height: 100%;
-  font-family: Arial, sans-serif;
-  background-color: #ffffff;
-  color: #000000;
-  display: flex;
-  flex-direction: column;
-}
+    /* Full-Screen Camera Layer */
+    #cameraStream {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      z-index: 1;
+      background: #000;
+    }
 
-.container {
-  text-align: center;
-  width: 100%;
-  max-width: 400px;
-  padding: 20px;
-  margin: auto;
-}
+    /* Transparent Character Rain Layer (Header to Footer) */
+    #rainCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 2;
+      pointer-events: none;
+      background: transparent;
+    }
 
-.logo-img {
-  width: 50%;
-  object-fit: contain;
-}
+    /* Target Reticle */
+    .reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: min(64vw, 270px);
+      height: min(40vh, 190px);
+      transform: translate(-50%, -56%);
+      border: 1px dashed rgba(0, 255, 102, 0.3);
+      border-radius: 14px;
+      z-index: 3;
+      pointer-events: none;
+      box-shadow: inset 0 0 24px rgba(0, 255, 102, 0.06);
+    }
 
-.login-title {
-  font-size: 24px;
-  font-weight: bold;
-  margin: 10px 0 5px;
-}
+    .reticle::before,
+    .reticle::after {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: var(--neon-green);
+      border-style: solid;
+    }
+    .reticle::before {
+      top: -2px;
+      left: -2px;
+      border-width: 3px 0 0 3px;
+      border-top-left-radius: 12px;
+    }
+    .reticle::after {
+      bottom: -2px;
+      right: -2px;
+      border-width: 0 3px 3px 0;
+      border-bottom-right-radius: 12px;
+    }
 
-.subtitle {
-  font-size: 16px;
-  color: #333;
-  margin-bottom: 30px;
-}
+    /* Top Header HUD */
+    header.top-hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0.45), transparent);
+      backdrop-filter: blur(4px);
+    }
 
-.button-group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  gap: 10px;
-  margin-bottom: 10px;
-}
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      letter-spacing: 0.04em;
+      color: var(--neon-green);
+      text-shadow: 0 0 10px rgba(0, 255, 102, 0.55);
+    }
 
-.btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 13px 18px;
-  border: none;
-  border-radius: 5px;
-  width: 92%;
-  max-width: 320px;
-  font-size: 16px;
-  cursor: pointer;
-  transition: background 0.3s;
-  margin: 0 auto;
-}
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--neon-green);
+      box-shadow: 0 0 8px var(--neon-green);
+      animation: pulse 1.4s infinite;
+    }
 
-.btn:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
 
-.btn span {
-  display: flex;
-  align-items: center;
-}
+    /* Bottom Footer HUD */
+    footer.bottom-hud {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      padding: 10px 14px 12px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 72%, rgba(0, 0, 0, 0.55), transparent);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
 
-.btn span:first-child i {
-  margin-right: 10px;
-}
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
 
-.btn-red {
-  background-color: #e53935;
-  color: #fff;
-}
+    .stats-bar span strong {
+      color: var(--neon-green);
+    }
 
-.btn-red:hover {
-  background-color: #b71c1c;
-}
+    #resultLog {
+      width: 100%;
+      max-height: 17vh;
+      overflow-y: auto;
+      background: var(--hud-bg);
+      border: 1px solid var(--hud-border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 0.76rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      backdrop-filter: blur(8px);
+    }
 
-.btn-yellow {
-  background-color: #fbc02d;
-  color: #000;
-}
+    .log-entry {
+      padding-bottom: 5px;
+      margin-bottom: 5px;
+      border-bottom: 1px dashed rgba(0, 255, 102, 0.2);
+    }
 
-.btn-yellow:hover {
-  background-color: #f9a825;
-}
+    .log-entry:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
 
-.btn-green {
-  background-color: #43a047;
-  color: #fff;
-}
+    .tag {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      margin-right: 5px;
+    }
 
-.btn-green:hover {
-  background-color: #388e3c;
-}
+    .tag-qr {
+      background: rgba(0, 255, 102, 0.2);
+      color: var(--neon-green);
+      border: 1px solid rgba(0, 255, 102, 0.45);
+    }
 
-.btn-orange {
-  background-color: #ff9800;
-  color: #fff;
-}
+    .tag-ocr {
+      background: rgba(0, 229, 255, 0.2);
+      color: var(--neon-cyan);
+      border: 1px solid rgba(0, 229, 255, 0.45);
+    }
 
-.btn-blue {
-  background-color: #3c8dbc;
-  color: #fff;
-}
+    .byte-preview {
+      color: #93c5fd;
+      font-size: 0.68rem;
+      display: block;
+      margin-top: 2px;
+    }
 
-.btn-gray {
-  background-color: #555;
-  color: #fff;
-}
+    #hidden-scanner-dom,
+    #frameCanvas {
+      display: none;
+    }
 
-.arrow-circle {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background-color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: 10px;
-}
+    #toast {
+      position: fixed;
+      top: 56px;
+      left: 14px;
+      z-index: 20;
+      background: rgba(0, 255, 102, 0.92);
+      color: #021409;
+      font-weight: 700;
+      font-size: 0.74rem;
+      padding: 6px 12px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
 
-.arrow-circle i {
-  font-size: 13px;
-}
-
-.btn-red .arrow-circle i {
-  color: #e53935;
-}
-
-.btn-yellow .arrow-circle i {
-  color: #fbc02d;
-}
-
-.btn-green .arrow-circle i {
-  color: #43a047;
-}
-
-input[type="file"] {
-  display: none;
-}
-
-#ocr-result {
-  margin-top: 20px;
-  padding: 10px;
-  background: #f7f7f7;
-  border-radius: 5px;
-  font-size: 14px;
-  white-space: pre-wrap;
-  min-height: 60px;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-
-.footer {
-  text-align: center;
-  font-size: 14px;
-  color: #666;
-  padding: 15px 10px;
-  background-color: #f4f4f4;
-}
-
-.submit-container {
-  position: relative;
-  width: 100%;
-  min-height: 40px;
-  height: 40px;
-  margin-top: 14px;
-  margin-bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-end;
-}
-
-#submit-btn {
-  position: relative;
-  right: 0;
-  bottom: 0;
-  padding: 6px 20px;
-  background-color: #fbc02d;
-  color: #000;
-  border: none;
-  border-radius: 5px;
-  font-size: 13px;
-  font-weight: bold;
-  cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.07);
-  transition: background 0.2s;
-  z-index: 2;
-  min-width: 90px;
-  min-height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-#submit-btn span {
-  display: flex;
-  align-items: center;
-  font-size: 13px;
-}
-
-#submit-btn i {
-  font-size: 13px;
-  margin-right: 6px;
-}
-
-#submit-btn:hover {
-  background-color: #f9a825;
-}
-
-#camera-capture-btn {
-  position: fixed;
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  background: #fff;
-  border: 4px solid #eee;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1002;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.14);
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-}
-
-#camera-capture-btn.show {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-#camera-capture-btn i {
-  color: #444;
-  font-size: 32px;
-}
-
-#camera-overlay {
-  display: none;
-  position: fixed;
-  z-index: 1000;
-  inset: 0;
-  background: rgba(0,0,0,0.65);
-  width: 100vw;
-  height: 100vh;
-}
-
-#camera-overlay.active {
-  display: block;
-}
-
-#camera-video-el {
-  display: block;
-  margin: 0 auto;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  background: #222;
-  border-radius: 12px;
-  max-width: 98vw;
-  max-height: 75vh;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.18);
-  z-index: 1001;
-}
-
-#camera-cancel-btn {
-  position: absolute;
-  right: 14px;
-  top: 14px;
-  z-index: 1003;
-  background: #fff;
-  border: 0;
-  border-radius: 5px;
-  padding: 9px 14px;
-  cursor: pointer;
-}
-
-@media (max-width: 480px) {
-  .logo-img {
-    width: 50%;
-  }
-
-  .login-title {
-    font-size: 20px;
-  }
-
-  .subtitle {
-    font-size: 14px;
-  }
-
-  .btn {
-    padding: 10px;
-    font-size: 14px;
-    max-width: 95vw;
-  }
-
-  .arrow-circle {
-    width: 24px;
-    height: 24px;
-  }
-
-  .arrow-circle i {
-    font-size: 11px;
-  }
-
-  .footer {
-    font-size: 12px;
-  }
-
-  .submit-container {
-    min-height: 36px;
-    height: 36px;
-  }
-
-  #submit-btn {
-    font-size: 12px;
-    padding: 5px 14px;
-    min-width: 70px;
-    min-height: 24px;
-  }
-
-  #submit-btn i {
-    font-size: 11px;
-    margin-right: 4px;
-  }
-
-  #camera-capture-btn {
-    width: 48px;
-    height: 48px;
-    border-width: 3px;
-  }
-
-  #camera-capture-btn i {
-    font-size: 22px;
-  }
-
-  #camera-video-el {
-    max-width: 97vw;
-    max-height: 45vh;
-  }
-}
-</style>
+    #toast.show {
+      opacity: 1;
+    }
+  </style>
 </head>
-
 <body>
 
-<div class="container">
+  <!-- Full-Screen Live Camera Stream -->
+  <video id="cameraStream" autoplay playsinline muted></video>
 
-  <img
-    src="assets/img/1000012077.jpg"
-    alt="Dynamsoft Logo"
-    class="logo-img"
-  >
+  <!-- Transparent Character Rain Overlay (Header to Footer) -->
+  <canvas id="rainCanvas"></canvas>
 
-  <div class="login-title">Login</div>
+  <!-- Target Reticle -->
+  <div class="reticle" aria-hidden="true"></div>
 
-  <div class="subtitle">Scan Insurance Card</div>
+  <!-- Notification Toast -->
+  <div id="toast" role="status" aria-live="polite"></div>
 
-  <input type="file" id="videoInput" accept="video/*">
-  <input type="file" id="imageInput" accept="image/*">
+  <!-- Top Header HUD -->
+  <header class="top-hud">
+    <div class="brand">
+      <span class="status-dot"></span>
+      <span>ID Scan</span>
+    </div>
+  </header>
 
-  <div class="button-group">
-
-    <button
-      type="button"
-      class="btn btn-red scan-with-camera"
-    >
+  <!-- Bottom Footer HUD -->
+  <footer class="bottom-hud">
+    <div class="stats-bar">
+      <span id="engineStatus">Initializing camera, QR &amp; OCR engines...</span>
       <span>
-        <i class="fas fa-camera"></i>
-        Scan (Take 2 images Front and Back)
+        RAM Items: <strong id="itemCount">0</strong> |
+        Chars: <strong id="charCount">0</strong> |
+        UTF-8 Bytes: <strong id="byteCount">0</strong>
       </span>
-
-      <span class="arrow-circle">
-        <i class="fas fa-arrow-right"></i>
-      </span>
-    </button>
-
-    <button
-      type="button"
-      class="btn btn-green scan-with-image-gallery"
-    >
-      <span>
-        <i class="fas fa-image"></i>
-        Scan from your image gallery
-      </span>
-
-      <span class="arrow-circle">
-        <i class="fas fa-arrow-right"></i>
-      </span>
-    </button>
-
-  </div>
-
-  <input
-    type="file"
-    id="initialFile"
-    accept="image/*"
-    multiple
-  >
-
-  <div
-    id="ocr-result"
-    role="status"
-    aria-live="polite"
-  ></div>
-
-  <div class="submit-container">
-
-    <button
-      id="submit-btn"
-      class="btn btn-yellow"
-      type="button"
-    >
-      <span>
-        <i class="fas fa-paper-plane"></i>
-        Authenticate
-      </span>
-    </button>
-
-  </div>
-
-</div>
-
-<!-- Camera Overlay -->
-
-<div id="camera-overlay">
-
-  <video
-    id="camera-video-el"
-    autoplay
-    playsinline
-    muted
-  ></video>
-
-  <button
-    id="camera-cancel-btn"
-    type="button"
-  >
-    Cancel
-  </button>
-
-  <button
-    id="camera-capture-btn"
-    type="button"
-    title="Take Photo"
-  >
-    <i class="fas fa-circle"></i>
-  </button>
-
-</div>
-
-<div class="footer">
-  ©️ Copyright 2025 Master Momar Mbergan
-</div>
-
-<script>
-"use strict";
-
-/* =====================================
-   ELEMENT REFERENCES
-===================================== */
-
-const scanWithCameraButton =
-  document.querySelector(".scan-with-camera");
-
-const scanWithGalleryButton =
-  document.querySelector(".scan-with-image-gallery");
-
-const fileInput =
-  document.getElementById("initialFile");
-
-const ocrResultDiv =
-  document.getElementById("ocr-result");
-
-const submitBtn =
-  document.getElementById("submit-btn");
-
-const cameraOverlay =
-  document.getElementById("camera-overlay");
-
-const cameraCaptureBtn =
-  document.getElementById("camera-capture-btn");
-
-const cameraVideoEl =
-  document.getElementById("camera-video-el");
-
-
-/* =====================================
-   APPLICATION STATE
-===================================== */
-
-let imageCache = {
-  front: null,
-  back: null
-};
-
-let capturedImages = [];
-
-let cameraStream = null;
-
-let isCameraActive = false;
-
-let currentImageLabel = "Front";
-
-let busy = false;
-
-let captureBusy = false;
-
-
-/* =====================================
-   AUTHENTICATION DESTINATION
-===================================== */
-
-const AUTHENTICATE_URL =
-  "https://momarmbergan.github.io/Vitalsjs/#";
-
-
-/* =====================================
-   BUTTON STATE
-===================================== */
-
-function setBusy(value) {
-
-  busy = value;
-
-  scanWithCameraButton.disabled = value;
-
-  scanWithGalleryButton.disabled = value;
-
-  submitBtn.disabled = value;
-
-}
-
-
-/* =====================================
-   RESET SCANNING
-===================================== */
-
-function resetScan() {
-
-  imageCache = {
-    front: null,
-    back: null
-  };
-
-  capturedImages = [];
-
-  ocrResultDiv.textContent = "";
-
-}
-
-
-/* =====================================
-   SAVE OCR TO MEMORY
-===================================== */
-
-function saveTextToCache(label, text) {
-
-  imageCache[label.toLowerCase()] = text;
-
-  console.log(
-    "[OCR] Completed " + label
-  );
-
-}
-
-
-/* =====================================
-   AUTHENTICATE
-===================================== */
-
-function saveAllOCRTextAndRedirect() {
-
-  if (busy) {
-
-    alert(
-      "Please wait until scanning finishes."
-    );
-
-    return;
-  }
-
-  if (
-    !imageCache.front ||
-    !imageCache.back
-  ) {
-
-    alert(
-      "Please scan both Front and Back before authenticating."
-    );
-
-    return;
-  }
-
-  try {
-
-    localStorage.setItem(
-      "ocr_Front",
-      imageCache.front
-    );
-
-    localStorage.setItem(
-      "ocr_Back",
-      imageCache.back
-    );
-
-    localStorage.setItem(
-      "ocr_AllText",
-      ocrResultDiv.innerText.trim()
-    );
-
-    window.location.assign(
-      AUTHENTICATE_URL
-    );
-
-  } catch (error) {
-
-    console.error(error);
-
-    alert(
-      "Could not save OCR results. Check browser storage permissions."
-    );
-
-  }
-
-}
-
-submitBtn.addEventListener(
-  "click",
-  saveAllOCRTextAndRedirect
-);
-
-
-/* =====================================
-   OPEN CAMERA
-===================================== */
-
-async function showCameraOverlay(
-  label = "Front"
-) {
-
-  if (
-    isCameraActive ||
-    busy
-  ) {
-    return;
-  }
-
-  if (
-    !navigator.mediaDevices?.getUserMedia
-  ) {
-
-    alert(
-      "Camera requires a supported browser and HTTPS or localhost."
-    );
-
-    return;
-  }
-
-  try {
-
-    const stream =
-      await navigator.mediaDevices.getUserMedia({
-
-        audio: false,
-
-        video: {
-
-          facingMode: {
-            ideal: "environment"
+    </div>
+    <div id="resultLog" role="status" aria-live="polite">Scan an ID barcode, QR code, or text (volatile RAM only — resets on reload)...</div>
+  </footer>
+
+  <!-- Hidden elements for frame decoding -->
+  <div id="hidden-scanner-dom"></div>
+  <canvas id="frameCanvas"></canvas>
+
+  <script>
+    (() => {
+      const video = document.getElementById('cameraStream');
+      const rainCanvas = document.getElementById('rainCanvas');
+      const rainCtx = rainCanvas.getContext('2d');
+      const frameCanvas = document.getElementById('frameCanvas');
+      const frameCtx = frameCanvas.getContext('2d', { willReadFrequently: true });
+
+      const resultLog = document.getElementById('resultLog');
+      const engineStatus = document.getElementById('engineStatus');
+      const itemCountEl = document.getElementById('itemCount');
+      const charCountEl = document.getElementById('charCount');
+      const byteCountEl = document.getElementById('byteCount');
+      const toastEl = document.getElementById('toast');
+
+      const textEncoder = new TextEncoder();
+
+      // Volatile in-RAM session storage only (never persisted to disk/storage; refreshed on reload)
+      let ramSession = {
+        sessionId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        entries: [],
+        recentSignatures: new Map()
+      };
+
+      let currentStream = null;
+      let ocrBusy = false;
+      let barcodeBusy = false;
+      let tesseractWorker = null;
+      let html5QrScanner = null;
+      let nativeBarcodeDetector = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+      }
+
+      // Transparent Character Rain Engine (Header to Footer)
+      const defaultGlyphs = '01アイウエオカキクケコサシスセソタチツテトナニヌネノABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*+=';
+      let rainPool = defaultGlyphs.split('');
+      let priorityQueue = [];
+      const fontSize = 16;
+      let columns = 0;
+      let drops = [];
+
+      function resizeRainCanvas() {
+        rainCanvas.width = window.innerWidth;
+        rainCanvas.height = window.innerHeight;
+        columns = Math.max(1, Math.floor(rainCanvas.width / fontSize));
+        const prevDrops = drops;
+        drops = new Array(columns).fill(0).map((_, i) =>
+          prevDrops[i] !== undefined ? prevDrops[i] : Math.floor(Math.random() * -40)
+        );
+      }
+
+      window.addEventListener('resize', resizeRainCanvas);
+      resizeRainCanvas();
+
+      function injectCharsIntoRain(text) {
+        const clean = text.replace(/\s+/g, ' ').trim();
+        if (!clean) return;
+        const chars = Array.from(clean);
+        for (let r = 0; r < 3; r++) priorityQueue.push(...chars);
+        rainPool.push(...chars);
+        if (rainPool.length > 600) rainPool = rainPool.slice(rainPool.length - 600);
+      }
+
+      let lastRainTime = 0;
+      function animateRain(timestamp) {
+        requestAnimationFrame(animateRain);
+        if (timestamp - lastRainTime < 45) return;
+        lastRainTime = timestamp;
+
+        rainCtx.save();
+        rainCtx.globalCompositeOperation = 'destination-out';
+        rainCtx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        rainCtx.fillRect(0, 0, rainCanvas.width, rainCanvas.height);
+        rainCtx.restore();
+
+        rainCtx.font = `bold ${fontSize}px ui-monospace, Menlo, Consolas, monospace`;
+        rainCtx.textBaseline = 'top';
+
+        for (let i = 0; i < drops.length; i++) {
+          const y = drops[i] * fontSize;
+          if (y >= 0 && y <= rainCanvas.height) {
+            let ch, isPriority = false;
+            if (priorityQueue.length > 0 && Math.random() < 0.45) {
+              ch = priorityQueue.shift();
+              isPriority = true;
+            } else {
+              ch = rainPool[Math.floor(Math.random() * rainPool.length)];
+            }
+            rainCtx.fillStyle = isPriority ? '#e6fff2' : '#00ff66';
+            rainCtx.shadowColor = isPriority ? '#00e5ff' : '#00ff66';
+            rainCtx.shadowBlur = isPriority ? 10 : 6;
+            rainCtx.fillText(ch, i * fontSize, y);
           }
 
+          drops[i]++;
+          if (drops[i] * fontSize > rainCanvas.height && Math.random() > 0.965) {
+            drops[i] = Math.floor(Math.random() * -12);
+          }
+        }
+      }
+      requestAnimationFrame(animateRain);
+
+      // RAM-only Record & Display
+      function formatBytesHex(uint8Arr) {
+        return Array.from(uint8Arr).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+      }
+
+      function recordRecognition(type, rawText) {
+        const cleanText = rawText.trim();
+        if (!cleanText) return;
+        const sig = `${type}:${cleanText}`;
+        const now = Date.now();
+        if (ramSession.recentSignatures.has(sig) && now - ramSession.recentSignatures.get(sig) < 4000) return;
+        ramSession.recentSignatures.set(sig, now);
+
+        const utf8Bytes = textEncoder.encode(cleanText);
+        ramSession.entries.push({
+          type,
+          text: cleanText,
+          bytes: utf8Bytes,
+          timestamp: new Date().toISOString()
+        });
+
+        injectCharsIntoRain(cleanText);
+        updateHudLog();
+        showToast(`${type}: +${cleanText.length} chars (RAM)`);
+      }
+
+      function escapeHtml(str) {
+        return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function updateHudLog() {
+        itemCountEl.textContent = ramSession.entries.length;
+        let totalChars = 0, totalBytes = 0;
+        for (const item of ramSession.entries) {
+          totalChars += item.text.length;
+          totalBytes += item.bytes.length;
+        }
+        charCountEl.textContent = totalChars;
+        byteCountEl.textContent = totalBytes;
+
+        if (ramSession.entries.length === 0) {
+          resultLog.textContent = 'Scan an ID barcode, QR code, or text (volatile RAM only — resets on reload)...';
+          return;
         }
 
+        resultLog.innerHTML = ramSession.entries.slice().reverse().map((item, idx) => {
+          const num = ramSession.entries.length - idx;
+          const tagClass = item.type === 'QR/BARCODE' ? 'tag-qr' : 'tag-ocr';
+          return `<div class="log-entry">` +
+            `<span class="tag ${tagClass}">#${num} ${item.type}</span>` +
+            `<strong>${escapeHtml(item.text)}</strong>` +
+            `<span class="byte-preview">UTF-8 (${item.bytes.length} B): ${formatBytesHex(item.bytes)}</span>` +
+            `</div>`;
+        }).join('');
+      }
+
+      // Full-Screen Camera
+      async function startCamera() {
+        try {
+          if (currentStream) {
+            currentStream.getTracks().forEach(t => t.stop());
+          }
+          currentStream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          });
+          video.srcObject = currentStream;
+          await video.play();
+          engineStatus.textContent = 'ID Scan live • RAM session active';
+        } catch (err) {
+          engineStatus.textContent = 'Camera access error: ' + err.message;
+          showToast('Camera permission denied or unavailable');
+        }
+      }
+
+      // QR/Barcode Scanner
+      async function initBarcodeEngines() {
+        if ('BarcodeDetector' in window) {
+          try {
+            const formats = await window.BarcodeDetector.getSupportedFormats();
+            nativeBarcodeDetector = new window.BarcodeDetector({ formats });
+          } catch (_) {
+            nativeBarcodeDetector = null;
+          }
+        }
+        if (window.Html5Qrcode) {
+          html5QrScanner = new Html5Qrcode('hidden-scanner-dom', { verbose: false });
+        }
+      }
+
+      function captureVideoFrameToCanvas() {
+        if (!video.videoWidth || !video.videoHeight) return false;
+        const scale = Math.min(1, 960 / video.videoWidth);
+        frameCanvas.width = Math.floor(video.videoWidth * scale);
+        frameCanvas.height = Math.floor(video.videoHeight * scale);
+        frameCtx.drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+        return true;
+      }
+
+      async function scanBarcodesLoop() {
+        if (!barcodeBusy && video.readyState >= 2) {
+          barcodeBusy = true;
+          try {
+            if (nativeBarcodeDetector) {
+              const codes = await nativeBarcodeDetector.detect(video);
+              for (const code of codes) {
+                if (code.rawValue) recordRecognition('QR/BARCODE', code.rawValue);
+              }
+            } else if (html5QrScanner && captureVideoFrameToCanvas()) {
+              const blob = await new Promise(res => frameCanvas.toBlob(res, 'image/jpeg', 0.8));
+              if (blob) {
+                const decodedText = await html5QrScanner.scanFile(new File([blob], 'frame.jpg', { type: 'image/jpeg' }), false);
+                if (decodedText) recordRecognition('QR/BARCODE', decodedText);
+              }
+            }
+          } catch (_) {}
+          finally { barcodeBusy = false; }
+        }
+        setTimeout(scanBarcodesLoop, 260);
+      }
+
+      // Tesseract.js OCR
+      async function initOcrEngine() {
+        try {
+          engineStatus.textContent = 'Loading Tesseract OCR worker...';
+          tesseractWorker = await Tesseract.createWorker('eng');
+          engineStatus.textContent = 'ID Scan ready • Scanning QR & OCR (RAM)';
+        } catch (err) {
+          engineStatus.textContent = 'OCR init error: ' + err.message;
+        }
+      }
+
+      async function runOcrPass() {
+        if (!tesseractWorker || ocrBusy || video.readyState < 2) return;
+        ocrBusy = true;
+        try {
+          if (!captureVideoFrameToCanvas()) return;
+          const { data } = await tesseractWorker.recognize(frameCanvas);
+          const text = (data && data.text ? data.text : '')
+            .split('\n').map(l => l.trim()).filter(l => l.length >= 2 && /[a-zA-Z0-9]/.test(l)).join(' ');
+          if (text) recordRecognition('OCR', text);
+        } catch (_) {}
+        finally { ocrBusy = false; }
+      }
+
+      setInterval(runOcrPass, 2800);
+
+      // Fresh RAM session on every load/unload
+      window.addEventListener('beforeunload', () => {
+        ramSession.entries.length = 0;
+        ramSession.recentSignatures.clear();
+        ramSession = null;
+        if (currentStream) currentStream.getTracks().forEach(t => t.stop());
       });
 
-    cameraStream = stream;
-
-    cameraVideoEl.srcObject = stream;
-
-    cameraOverlay.classList.add(
-      "active"
-    );
-
-    await cameraVideoEl.play();
-
-    isCameraActive = true;
-
-    currentImageLabel = label;
-
-    resetScan();
-
-    cameraCaptureBtn.classList.add(
-      "show"
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Camera error:",
-      error
-    );
-
-    closeCameraOverlay();
-
-    alert(
-      "Unable to access camera: " +
-      error.message
-    );
-
-  }
-
-}
-
-
-/* =====================================
-   CLOSE CAMERA
-===================================== */
-
-function closeCameraOverlay() {
-
-  cameraCaptureBtn.classList.remove(
-    "show"
-  );
-
-  cameraOverlay.classList.remove(
-    "active"
-  );
-
-  cameraVideoEl.pause();
-
-  cameraVideoEl.srcObject = null;
-
-  if (cameraStream) {
-
-    cameraStream
-      .getTracks()
-      .forEach(track => track.stop());
-
-    cameraStream = null;
-
-  }
-
-  isCameraActive = false;
-
-  captureBusy = false;
-
-}
-
-
-/* =====================================
-   CAMERA CANCEL BUTTON
-===================================== */
-
-document
-  .getElementById("camera-cancel-btn")
-  .addEventListener(
-    "click",
-    closeCameraOverlay
-  );
-
-
-/* =====================================
-   CAPTURE CAMERA FRAME
-===================================== */
-
-function captureFrame() {
-
-  return new Promise(
-    (resolve, reject) => {
-
-      const width =
-        cameraVideoEl.videoWidth;
-
-      const height =
-        cameraVideoEl.videoHeight;
-
-      if (
-        !width ||
-        !height ||
-        cameraVideoEl.readyState < 2
-      ) {
-
-        reject(
-          new Error(
-            "Camera is not ready yet."
-          )
-        );
-
-        return;
-      }
-
-      const canvas =
-        document.createElement("canvas");
-
-      canvas.width = width;
-
-      canvas.height = height;
-
-      const ctx =
-        canvas.getContext("2d");
-
-      if (!ctx) {
-
-        reject(
-          new Error(
-            "Canvas unavailable."
-          )
-        );
-
-        return;
-      }
-
-      ctx.drawImage(
-        cameraVideoEl,
-        0,
-        0,
-        width,
-        height
-      );
-
-      canvas.toBlob(
-
-        blob => {
-
-          if (blob) {
-
-            resolve(blob);
-
-          } else {
-
-            reject(
-              new Error(
-                "Could not capture image."
-              )
-            );
-
-          }
-
-        },
-
-        "image/jpeg",
-
-        0.92
-
-      );
-
-    }
-  );
-
-}
-
-
-/* =====================================
-   CAMERA CAPTURE BUTTON
-===================================== */
-
-cameraCaptureBtn.addEventListener(
-  "click",
-  async () => {
-
-    if (
-      !isCameraActive ||
-      captureBusy
-    ) {
-      return;
-    }
-
-    captureBusy = true;
-
-    try {
-
-      const blob =
-        await captureFrame();
-
-      if (!isCameraActive) {
-        return;
-      }
-
-      capturedImages.push(blob);
-
-      if (
-        capturedImages.length === 1
-      ) {
-
-        currentImageLabel = "Back";
-
-        alert(
-          "Front image captured. Now capture Back image."
-        );
-
-        return;
-      }
-
-      const images = [
-        ...capturedImages
-      ];
-
-      closeCameraOverlay();
-
-      setBusy(true);
-
-      try {
-
-        await runTesseractOCR(
-          images[0],
-          "Front",
-          true
-        );
-
-        await runTesseractOCR(
-          images[1],
-          "Back",
-          true
-        );
-
-        alert(
-          "Both sides scanned. Review results and press Authenticate."
-        );
-
-      } catch (error) {
-
-        alert(
-          "Scanning incomplete. Please retry."
-        );
-
-      } finally {
-
-        setBusy(false);
-
-      }
-
-    } catch (error) {
-
-      console.error(error);
-
-      alert(error.message);
-
-    } finally {
-
-      captureBusy = false;
-
-    }
-
-  }
-);
-
-
-/* =====================================
-   SCAN WITH CAMERA
-===================================== */
-
-scanWithCameraButton.addEventListener(
-  "click",
-  () => {
-
-    showCameraOverlay("Front");
-
-  }
-);
-
-
-/* =====================================
-   SCAN FROM IMAGE GALLERY
-===================================== */
-
-scanWithGalleryButton.addEventListener(
-  "click",
-  () => {
-
-    if (!busy) {
-
-      fileInput.click();
-
-    }
-
-  }
-);
-
-
-/* =====================================
-   GALLERY FILE PROCESSING
-===================================== */
-
-fileInput.addEventListener(
-  "change",
-  async function () {
-
-    const files =
-      Array.from(this.files);
-
-    this.value = "";
-
-    if (!files.length) {
-      return;
-    }
-
-    if (files.length !== 2) {
-
-      alert(
-        "Please select exactly 2 images (Front and Back), in that order."
-      );
-
-      return;
-    }
-
-    if (
-      files.some(
-        file =>
-          !file.type.startsWith("image/")
-      )
-    ) {
-
-      alert(
-        "Please select image files only."
-      );
-
-      return;
-    }
-
-    resetScan();
-
-    setBusy(true);
-
-    try {
-
-      await runTesseractOCR(
-        files[0],
-        "Front",
-        true
-      );
-
-      await runTesseractOCR(
-        files[1],
-        "Back",
-        true
-      );
-
-      alert(
-        "Both sides scanned. Review results and press Authenticate."
-      );
-
-    } catch (error) {
-
-      alert(
-        "Scanning incomplete. Please retry."
-      );
-
-    } finally {
-
-      setBusy(false);
-
-    }
-
-  }
-);
-
-
-/* =====================================
-   TESSERACT OCR PROCESSING
-===================================== */
-
-async function runTesseractOCR(
-  input,
-  label = "Image",
-  saveToCache = false
-) {
-
-  if (
-    typeof Tesseract === "undefined"
-  ) {
-
-    throw new Error(
-      "Tesseract library did not load."
-    );
-
-  }
-
-  if (
-    !(input instanceof Blob) &&
-    typeof input !== "string"
-  ) {
-
-    throw new Error(
-      "Invalid OCR image."
-    );
-
-  }
-
-  ocrResultDiv.textContent +=
-    "\nScanning " +
-    label +
-    "...\n";
-
-  try {
-
-    const {
-      data: {
-        text
-      }
-    } = await Tesseract.recognize(
-
-      input,
-
-      "eng",
-
-      {
-
-        logger: message => {
-
-          console.log(
-            "[" + label + "]",
-            message.status,
-            message.progress
-          );
-
-        }
-
-      }
-
-    );
-
-    const clean =
-      text.trim();
-
-    if (!clean) {
-
-      throw new Error(
-        "No readable text found on " +
-        label +
-        "."
-      );
-
-    }
-
-    ocrResultDiv.textContent +=
-
-      "\n----- " +
-      label.toUpperCase() +
-      " OCR Result -----\n" +
-      clean +
-      "\n";
-
-    if (saveToCache) {
-
-      saveTextToCache(
-        label,
-        clean
-      );
-
-    }
-
-    return clean;
-
-  } catch (error) {
-
-    console.error(
-      "OCR failed:",
-      error
-    );
-
-    ocrResultDiv.textContent +=
-
-      "\n[" +
-      label +
-      "] OCR failed: " +
-      error.message +
-      "\n";
-
-    throw error;
-
-  }
-
-}
-
-
-/* =====================================
-   OPTIONAL DYNAMSOFT MRZ SCANNER
-===================================== */
-
-let mrzscanner = null;
-
-function getMRZScanner() {
-
-  if (mrzscanner) {
-    return mrzscanner;
-  }
-
-  if (
-    !window.Dynamsoft?.MRZScanner
-  ) {
-
-    throw new Error(
-      "Dynamsoft MRZ Scanner is unavailable."
-    );
-
-  }
-
-  mrzscanner =
-    new Dynamsoft.MRZScanner({
-
-      license:
-        "DLS2eyJoYW5kc2hha2VDb2RlIjoiMTA0MzI5ODU4LU1UQTBNekk1T0RVNExYZGxZaTFVY21saGJGQnliMm8iLCJtYWluU2VydmVyVVJMIjoiaHR0cHM6Ly9tZGxzLmR5bmFtc29mdG9ubGluZS5jb20iLCJvcmdhbml6YXRpb25JRCI6IjEwNDMyOTg1OCIsInN0YW5kYnlTZXJ2ZXJVUkwiOiJodHRwczovL3NkbHMuZHluYW1zb2Z0b25saW5lLmNvbSIsImNoZWNrQ29kZSI6MTczNDA3NjY3M30=",
-
-      resultViewConfig: {
-
-        toolbarButtonsConfig: {
-
-          done: {
-            label: "Submit"
-          }
-
-        }
-
-      },
-
-      scannerViewConfig: {
-
-        cameraEnhancerUIPath:
-          "./dist/mrz-scanner.ui.html"
-
-      },
-
-      templateFilePath:
-        "./dist/mrz-scanner.template.json"
-
-    });
-
-  return mrzscanner;
-
-}
-
-
-/* =====================================
-   EXTRACT IMAGE FROM MRZ RESULT
-===================================== */
-
-async function getImageDataURL(
-  result
-) {
-
-  try {
-
-    const canvas =
-      await result.originalImageResult
-        ?.toCanvas();
-
-    return canvas?.toDataURL() || null;
-
-  } catch (error) {
-
-    console.warn(error);
-
-    return null;
-
-  }
-
-}
-
-</script>
-
+      // Bootstrap
+      (async () => {
+        await startCamera();
+        await initBarcodeEngines();
+        scanBarcodesLoop();
+        initOcrEngine();
+      })();
+    })();
+  </script>
 </body>
 </html>
+
