@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>OCR + Heart Rate/SpO₂ </title>
+  <title>4-in-1 Vision HUD: QR/Barcode + OCR + Heart Rate/SpO₂ + Character Rain</title>
 
   <!-- Libraries: html5-qrcode, Tesseract.js OCR, and Chart.js -->
   <script src="https://unpkg.com/html5-qrcode@2.3.9/html5-qrcode.min.js"></script>
@@ -15,7 +15,6 @@
       --neon-green: #00ff66;
       --neon-cyan: #00e5ff;
       --neon-red: #ff3b5c;
-      --neon-amber: #ffbe0b;
       --hud-bg: rgba(6, 12, 10, 0.72);
       --hud-border: rgba(0, 255, 102, 0.35);
       --text-main: #e8fff0;
@@ -479,9 +478,6 @@
 
   <script>
     (() => {
-      // =========================================================================
-      // STATE & DOM REFERENCES
-      // =========================================================================
       const video = document.getElementById('cameraStream');
       const rainCanvas = document.getElementById('rainCanvas');
       const rainCtx = rainCanvas.getContext('2d');
@@ -513,7 +509,6 @@
 
       const textEncoder = new TextEncoder();
 
-      // Captured entries: { type: 'QR/BARCODE' | 'OCR' | 'VITALS', text, bytes, timestamp }
       const capturedEntries = [];
       const recentSignatures = new Map();
 
@@ -535,9 +530,7 @@
         showToast._timer = setTimeout(() => toastEl.classList.remove('show'), 2200);
       }
 
-      // =========================================================================
-      // 1. TRANSPARENT CHARACTER RAIN ENGINE (HEADER TO FOOTER)
-      // =========================================================================
+      // 1. Transparent Character Rain Engine (Header to Footer)
       const defaultGlyphs = '01アイウエオカキクケコサシスセソタチツテトナニヌネノABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*+=';
       let rainPool = defaultGlyphs.split('');
       let priorityQueue = [];
@@ -562,24 +555,17 @@
         const clean = text.replace(/\s+/g, ' ').trim();
         if (!clean) return;
         const chars = Array.from(clean);
-        // Queue characters so recognized text immediately rains down across columns
-        for (let r = 0; r < 3; r++) {
-          priorityQueue.push(...chars);
-        }
-        // Keep a rolling pool of recognized characters (up to 600 chars)
+        for (let r = 0; r < 3; r++) priorityQueue.push(...chars);
         rainPool.push(...chars);
-        if (rainPool.length > 600) {
-          rainPool = rainPool.slice(rainPool.length - 600);
-        }
+        if (rainPool.length > 600) rainPool = rainPool.slice(rainPool.length - 600);
       }
 
       let lastRainTime = 0;
       function animateRain(timestamp) {
         requestAnimationFrame(animateRain);
-        if (timestamp - lastRainTime < 45) return; // ~22 FPS smooth rain
+        if (timestamp - lastRainTime < 45) return;
         lastRainTime = timestamp;
 
-        // Fade existing glyphs WITHOUT darkening the underlying live camera stream
         rainCtx.save();
         rainCtx.globalCompositeOperation = 'destination-out';
         rainCtx.fillStyle = 'rgba(0, 0, 0, 0.14)';
@@ -592,16 +578,13 @@
         for (let i = 0; i < drops.length; i++) {
           const y = drops[i] * fontSize;
           if (y >= 0 && y <= rainCanvas.height) {
-            let ch;
-            let isPriority = false;
+            let ch, isPriority = false;
             if (priorityQueue.length > 0 && Math.random() < 0.45) {
               ch = priorityQueue.shift();
               isPriority = true;
             } else {
               ch = rainPool[Math.floor(Math.random() * rainPool.length)];
             }
-
-            // Bright white-green head for newly recognized characters, neon green trail
             rainCtx.fillStyle = isPriority ? '#e6fff2' : '#00ff66';
             rainCtx.shadowColor = isPriority ? '#00e5ff' : '#00ff66';
             rainCtx.shadowBlur = isPriority ? 10 : 6;
@@ -616,13 +599,9 @@
       }
       requestAnimationFrame(animateRain);
 
-      // =========================================================================
-      // 2. CAPTURED TEXT + UTF-8 BYTES MANAGEMENT & .TXT DOWNLOAD
-      // =========================================================================
+      // 2. Captured Text + UTF-8 Bytes & .txt Export
       function formatBytesHex(uint8Arr) {
-        return Array.from(uint8Arr)
-          .map(b => b.toString(16).padStart(2, '0').toUpperCase())
-          .join(' ');
+        return Array.from(uint8Arr).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
       }
 
       function formatBytesDec(uint8Arr) {
@@ -632,44 +611,25 @@
       function recordRecognition(type, rawText) {
         const cleanText = rawText.trim();
         if (!cleanText) return;
-
-        // Deduplicate identical strings within a 4-second cooldown window
         const sig = `${type}:${cleanText}`;
         const now = Date.now();
-        if (recentSignatures.has(sig) && now - recentSignatures.get(sig) < 4000) {
-          return;
-        }
+        if (recentSignatures.has(sig) && now - recentSignatures.get(sig) < 4000) return;
         recentSignatures.set(sig, now);
 
         const utf8Bytes = textEncoder.encode(cleanText);
-        const entry = {
-          type,
-          text: cleanText,
-          bytes: utf8Bytes,
-          timestamp: new Date().toISOString()
-        };
-        capturedEntries.push(entry);
-
-        // Inject characters into the falling rain canvas
+        capturedEntries.push({ type, text: cleanText, bytes: utf8Bytes, timestamp: new Date().toISOString() });
         injectCharsIntoRain(cleanText);
-
-        // Update UI counters and log panel
         updateHudLog();
         showToast(`${type}: +${cleanText.length} chars (${utf8Bytes.length} bytes)`);
       }
 
       function escapeHtml(str) {
-        return str
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
+        return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       }
 
       function updateHudLog() {
         itemCountEl.textContent = capturedEntries.length;
-
-        let totalChars = 0;
-        let totalBytes = 0;
+        let totalChars = 0, totalBytes = 0;
         for (const item of capturedEntries) {
           totalChars += item.text.length;
           totalBytes += item.bytes.length;
@@ -682,26 +642,15 @@
           return;
         }
 
-        // Render newest entries first in HUD
-        const html = capturedEntries
-          .slice()
-          .reverse()
-          .map((item, idx) => {
-            const num = capturedEntries.length - idx;
-            let tagClass = 'tag-ocr';
-            if (item.type === 'QR/BARCODE') tagClass = 'tag-qr';
-            else if (item.type === 'VITALS') tagClass = 'tag-vitals';
-
-            const hexPreview = formatBytesHex(item.bytes);
-            return `<div class="log-entry">` +
-              `<span class="tag ${tagClass}">#${num} ${item.type}</span>` +
-              `<strong>${escapeHtml(item.text)}</strong>` +
-              `<span class="byte-preview">UTF-8 (${item.bytes.length} B): ${hexPreview}</span>` +
-              `</div>`;
-          })
-          .join('');
-
-        resultLog.innerHTML = html;
+        resultLog.innerHTML = capturedEntries.slice().reverse().map((item, idx) => {
+          const num = capturedEntries.length - idx;
+          const tagClass = item.type === 'QR/BARCODE' ? 'tag-qr' : item.type === 'VITALS' ? 'tag-vitals' : 'tag-ocr';
+          return `<div class="log-entry">` +
+            `<span class="tag ${tagClass}">#${num} ${item.type}</span>` +
+            `<strong>${escapeHtml(item.text)}</strong>` +
+            `<span class="byte-preview">UTF-8 (${item.bytes.length} B): ${formatBytesHex(item.bytes)}</span>` +
+            `</div>`;
+        }).join('');
       }
 
       function downloadCapturedTxt() {
@@ -710,15 +659,15 @@
           return;
         }
 
-        const lines = [];
-        lines.push('====================================================================');
-        lines.push('4-IN-1 QR / BARCODE + OCR + HEART RATE/SpO2 + CHARACTER RAIN EXPORT');
-        lines.push(`Generated: ${new Date().toISOString()}`);
-        lines.push(`Total Captured Items: ${capturedEntries.length}`);
-        lines.push('====================================================================\n');
+        const lines = [
+          '====================================================================',
+          '4-IN-1 QR / BARCODE + OCR + HEART RATE/SpO2 + CHARACTER RAIN EXPORT',
+          `Generated: ${new Date().toISOString()}`,
+          `Total Captured Items: ${capturedEntries.length}`,
+          '====================================================================\n'
+        ];
 
         let combinedPlainText = '';
-
         capturedEntries.forEach((item, index) => {
           combinedPlainText += item.text + '\n';
           lines.push(`[Item #${index + 1}] Source: ${item.type} | Timestamp: ${item.timestamp}`);
@@ -730,17 +679,12 @@
         });
 
         const fullUtf8Bytes = textEncoder.encode(combinedPlainText);
-        lines.push('\n=== COMBINED RAW TEXT ===');
-        lines.push(combinedPlainText.trim());
-        lines.push('\n=== COMBINED UTF-8 BYTES (HEX) ===');
-        lines.push(formatBytesHex(fullUtf8Bytes));
-        lines.push('\n=== COMBINED UTF-8 BYTES (DECIMAL) ===');
-        lines.push(`[${formatBytesDec(fullUtf8Bytes)}]`);
+        lines.push('\n=== COMBINED RAW TEXT ===', combinedPlainText.trim());
+        lines.push('\n=== COMBINED UTF-8 BYTES (HEX) ===', formatBytesHex(fullUtf8Bytes));
+        lines.push('\n=== COMBINED UTF-8 BYTES (DECIMAL) ===', `[${formatBytesDec(fullUtf8Bytes)}]`);
 
-        const fileContent = lines.join('\n');
-        const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+        const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
         const url = URL.createObjectURL(blob);
-
         const a = document.createElement('a');
         a.href = url;
         a.download = `vision-vitals-capture-${Date.now()}.txt`;
@@ -748,13 +692,10 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-
         showToast('Downloaded .txt with text & bytes!');
       }
 
-      // =========================================================================
-      // 3. FULL-SCREEN CAMERA STREAM
-      // =========================================================================
+      // 3. Full-Screen Camera + Torch
       async function startCamera() {
         try {
           if (currentStream) {
@@ -762,17 +703,10 @@
             torchEnabled = false;
             torchBtn.classList.remove('active');
           }
-
-          const constraints = {
+          currentStream = await navigator.mediaDevices.getUserMedia({
             audio: false,
-            video: {
-              facingMode: { ideal: facingMode },
-              width: { ideal: 1280 },
-              height: { ideal: 720 }
-            }
-          };
-
-          currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+            video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          });
           video.srcObject = currentStream;
           await video.play();
           engineStatus.textContent = 'Camera live • QR/Barcode + OCR + Vitals active';
@@ -783,30 +717,25 @@
       }
 
       async function toggleTorch() {
-        if (!currentStream) return;
-        const track = currentStream.getVideoTracks()[0];
+        const track = currentStream && currentStream.getVideoTracks()[0];
         if (!track) return;
-
-        const capabilities = track.getCapabilities ? track.getCapabilities() : {};
-        if (!capabilities.torch) {
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (!caps.torch) {
           showToast('Flashlight not supported on this camera');
           return;
         }
-
         try {
           torchEnabled = !torchEnabled;
           await track.applyConstraints({ advanced: [{ torch: torchEnabled }] });
           torchBtn.classList.toggle('active', torchEnabled);
           showToast(torchEnabled ? 'Flashlight ON' : 'Flashlight OFF');
-        } catch (err) {
+        } catch (_) {
           torchEnabled = false;
           showToast('Could not toggle flashlight');
         }
       }
 
-      // =========================================================================
-      // 4. QR CODE & BARCODE SCANNER (Native BarcodeDetector + html5-qrcode)
-      // =========================================================================
+      // 4. QR/Barcode Scanner
       async function initBarcodeEngines() {
         if ('BarcodeDetector' in window) {
           try {
@@ -816,7 +745,6 @@
             nativeBarcodeDetector = null;
           }
         }
-
         if (window.Html5Qrcode) {
           html5QrScanner = new Html5Qrcode('hidden-scanner-dom', { verbose: false });
         }
@@ -838,32 +766,22 @@
             if (nativeBarcodeDetector) {
               const codes = await nativeBarcodeDetector.detect(video);
               for (const code of codes) {
-                if (code.rawValue) {
-                  recordRecognition('QR/BARCODE', code.rawValue);
-                }
+                if (code.rawValue) recordRecognition('QR/BARCODE', code.rawValue);
               }
             } else if (html5QrScanner && captureVideoFrameToCanvas()) {
               const blob = await new Promise(res => frameCanvas.toBlob(res, 'image/jpeg', 0.8));
               if (blob) {
-                const file = new File([blob], 'frame.jpg', { type: 'image/jpeg' });
-                const decodedText = await html5QrScanner.scanFile(file, false);
-                if (decodedText) {
-                  recordRecognition('QR/BARCODE', decodedText);
-                }
+                const decodedText = await html5QrScanner.scanFile(new File([blob], 'frame.jpg', { type: 'image/jpeg' }), false);
+                if (decodedText) recordRecognition('QR/BARCODE', decodedText);
               }
             }
-          } catch (_) {
-            // Normal when no barcode is present in the frame
-          } finally {
-            barcodeBusy = false;
-          }
+          } catch (_) {}
+          finally { barcodeBusy = false; }
         }
         setTimeout(scanBarcodesLoop, 260);
       }
 
-      // =========================================================================
-      // 5. TESSERACT.JS OCR ENGINE
-      // =========================================================================
+      // 5. Tesseract.js OCR
       async function initOcrEngine() {
         try {
           engineStatus.textContent = 'Loading Tesseract OCR worker...';
@@ -877,183 +795,96 @@
       async function runOcrPass(manual = false) {
         if (!tesseractWorker || ocrBusy || video.readyState < 2) return;
         if (!manual && !autoOcrEnabled) return;
-
         ocrBusy = true;
         if (manual) showToast('Running OCR scan...');
-
         try {
           if (!captureVideoFrameToCanvas()) return;
           const { data } = await tesseractWorker.recognize(frameCanvas);
           const text = (data && data.text ? data.text : '')
-            .split('\n')
-            .map(line => line.trim())
-            .filter(line => line.length >= 2 && /[a-zA-Z0-9]/.test(line))
-            .join(' ');
-
-          if (text) {
-            recordRecognition('OCR', text);
-          } else if (manual) {
-            showToast('No readable text detected');
-          }
-        } catch (err) {
+            .split('\n').map(l => l.trim()).filter(l => l.length >= 2 && /[a-zA-Z0-9]/.test(l)).join(' ');
+          if (text) recordRecognition('OCR', text);
+          else if (manual) showToast('No readable text detected');
+        } catch (_) {
           if (manual) showToast('OCR scan error');
         } finally {
           ocrBusy = false;
         }
       }
 
-      setInterval(() => {
-        if (autoOcrEnabled) runOcrPass(false);
-      }, 2800);
+      setInterval(() => { if (autoOcrEnabled) runOcrPass(false); }, 2800);
 
-      // =========================================================================
-      // 6. HEART RATE & SpO₂ MONITOR (PPG + DUAL CHART.JS WAVEFORMS)
-      // =========================================================================
+      // 6. Heart Rate & SpO2 Monitor (PPG + Dual Chart.js)
       const ppgHistory = new Array(60).fill(0);
       const spo2History = new Array(30).fill(98);
-      const ppgSamples = []; // { t, r, g, b, ac }
+      const ppgSamples = [];
       const PPG_WINDOW_MS = 8000;
-      let latestBpm = null;
-      let latestSpo2 = null;
-      let lastVitalsAutoLog = 0;
+      let latestBpm = null, latestSpo2 = null, lastVitalsAutoLog = 0;
 
-      // Initialize Chart.js PPG & SpO2 mini charts
       const ppgChart = new Chart(document.getElementById('ppgChart'), {
         type: 'line',
-        data: {
-          labels: ppgHistory.map((_, i) => i),
-          datasets: [{
-            data: ppgHistory,
-            borderColor: '#ff3b5c',
-            borderWidth: 1.8,
-            pointRadius: 0,
-            tension: 0.35,
-            fill: false
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          animation: false,
-          plugins: { legend: { display: false }, tooltip: { enabled: false } },
-          scales: {
-            x: { display: false },
-            y: { display: false }
-          }
-        }
+        data: { labels: ppgHistory.map((_, i) => i), datasets: [{ data: ppgHistory, borderColor: '#ff3b5c', borderWidth: 1.8, pointRadius: 0, tension: 0.35, fill: false }] },
+        options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false } } }
       });
 
       const spo2Chart = new Chart(document.getElementById('spo2Chart'), {
         type: 'line',
-        data: {
-          labels: spo2History.map((_, i) => i),
-          datasets: [{
-            data: spo2History,
-            borderColor: '#00e5ff',
-            borderWidth: 1.8,
-            pointRadius: 0,
-            tension: 0.3,
-            fill: false
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          animation: false,
-          plugins: { legend: { display: false }, tooltip: { enabled: false } },
-          scales: {
-            x: { display: false },
-            y: { display: false, min: 90, max: 100 }
-          }
-        }
+        data: { labels: spo2History.map((_, i) => i), datasets: [{ data: spo2History, borderColor: '#00e5ff', borderWidth: 1.8, pointRadius: 0, tension: 0.3, fill: false }] },
+        options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false }, tooltip: { enabled: false } }, scales: { x: { display: false }, y: { display: false, min: 90, max: 100 } } }
       });
 
       function processVitalsFrame() {
         if (!vitalsEnabled || video.readyState < 2) return;
-
-        // Sample central 48x48 region of the live camera feed
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
+        const vw = video.videoWidth, vh = video.videoHeight;
         if (!vw || !vh) return;
 
         const cropSize = Math.min(vw, vh) * 0.45;
-        const sx = (vw - cropSize) / 2;
-        const sy = (vh - cropSize) / 2;
-
-        ppgSampleCtx.drawImage(video, sx, sy, cropSize, cropSize, 0, 0, 48, 48);
+        ppgSampleCtx.drawImage(video, (vw - cropSize) / 2, (vh - cropSize) / 2, cropSize, cropSize, 0, 0, 48, 48);
         const imgData = ppgSampleCtx.getImageData(0, 0, 48, 48).data;
 
         let sumR = 0, sumG = 0, sumB = 0;
         const pixelCount = 48 * 48;
         for (let i = 0; i < imgData.length; i += 4) {
-          sumR += imgData[i];
-          sumG += imgData[i + 1];
-          sumB += imgData[i + 2];
+          sumR += imgData[i]; sumG += imgData[i + 1]; sumB += imgData[i + 2];
         }
-
-        const avgR = sumR / pixelCount;
-        const avgG = sumG / pixelCount;
-        const avgB = sumB / pixelCount;
-
-        // Detect fingertip contact PPG (strong red dominance) vs ambient rPPG (green channel)
+        const avgR = sumR / pixelCount, avgG = sumG / pixelCount, avgB = sumB / pixelCount;
         const isFingertip = avgR > 130 && avgR > avgG * 1.45 && avgR > avgB * 1.6;
         const primarySignal = isFingertip ? avgR : avgG;
 
         const now = performance.now();
         ppgSamples.push({ t: now, r: avgR, g: avgG, b: avgB, sig: primarySignal });
-
-        while (ppgSamples.length > 0 && now - ppgSamples[0].t > PPG_WINDOW_MS) {
-          ppgSamples.shift();
-        }
-
+        while (ppgSamples.length > 0 && now - ppgSamples[0].t > PPG_WINDOW_MS) ppgSamples.shift();
         if (ppgSamples.length < 25) return;
 
-        // Detrend signal using short moving average (~0.65s window)
         const recentWindow = ppgSamples.slice(-14);
         const dc = recentWindow.reduce((acc, s) => acc + s.sig, 0) / recentWindow.length;
-        const ac = -(primarySignal - dc); // Invert so systolic blood volume increase peaks upward
+        const ac = -(primarySignal - dc);
 
-        ppgHistory.push(ac);
-        ppgHistory.shift();
+        ppgHistory.push(ac); ppgHistory.shift();
         ppgChart.data.datasets[0].data = ppgHistory;
         ppgChart.update('none');
 
-        // Compute detrended array across full buffer for peak detection
         const detrended = ppgSamples.map((s, idx) => {
-          const start = Math.max(0, idx - 7);
-          const end = Math.min(ppgSamples.length, idx + 8);
+          const start = Math.max(0, idx - 7), end = Math.min(ppgSamples.length, idx + 8);
           let localSum = 0;
           for (let j = start; j < end; j++) localSum += ppgSamples[j].sig;
-          const localMean = localSum / (end - start);
-          return { t: s.t, val: -(s.sig - localMean), r: s.r, b: s.b };
+          return { t: s.t, val: -(s.sig - localSum / (end - start)), r: s.r, b: s.b };
         });
 
-        // Standard deviation threshold to filter out flat/no-pulse noise
         const vals = detrended.map(d => d.val);
         const meanVal = vals.reduce((a, b) => a + b, 0) / vals.length;
         const stdDev = Math.sqrt(vals.reduce((a, b) => a + (b - meanVal) ** 2, 0) / vals.length);
 
         if (stdDev < 0.08 || stdDev > 18) {
-          vitalsStatusEl.textContent = isFingertip
-            ? 'Hold fingertip steady on camera lens...'
-            : 'Tip: Cover rear camera + Flash with fingertip for strong pulse.';
+          vitalsStatusEl.textContent = isFingertip ? 'Hold fingertip steady on camera lens...' : 'Tip: Cover rear camera + Flash with fingertip for strong pulse.';
           return;
         }
 
-        // Peak detection (minimum 330ms between beats => max ~180 BPM)
         const peaks = [];
         const threshold = meanVal + stdDev * 0.55;
         for (let i = 2; i < detrended.length - 2; i++) {
           const cur = detrended[i];
-          if (
-            cur.val > threshold &&
-            cur.val > detrended[i - 1].val &&
-            cur.val >= detrended[i + 1].val &&
-            cur.val > detrended[i - 2].val
-          ) {
-            if (peaks.length === 0 || cur.t - peaks[peaks.length - 1].t > 330) {
-              peaks.push(cur);
-            }
+          if (cur.val > threshold && cur.val > detrended[i - 1].val && cur.val >= detrended[i + 1].val && cur.val > detrended[i - 2].val) {
+            if (peaks.length === 0 || cur.t - peaks[peaks.length - 1].t > 330) peaks.push(cur);
           }
         }
 
@@ -1063,42 +894,30 @@
             const dt = peaks[i].t - peaks[i - 1].t;
             if (dt >= 330 && dt <= 1500) intervals.push(dt);
           }
-
           if (intervals.length >= 2) {
-            // Median interval for stability
             intervals.sort((a, b) => a - b);
-            const medianDt = intervals[Math.floor(intervals.length / 2)];
-            const rawBpm = 60000 / medianDt;
-
+            const rawBpm = 60000 / intervals[Math.floor(intervals.length / 2)];
             if (rawBpm >= 45 && rawBpm <= 180) {
               latestBpm = latestBpm ? Math.round(latestBpm * 0.7 + rawBpm * 0.3) : Math.round(rawBpm);
               hrEl.textContent = latestBpm;
 
-              // Ratio-of-Ratios SpO2 estimation from Red & Blue/Green AC/DC components
               const rVals = ppgSamples.map(s => s.r);
               const bVals = ppgSamples.map(s => (s.b > 10 ? s.b : s.g));
-
               const dcR = rVals.reduce((a, b) => a + b, 0) / rVals.length;
               const dcB = bVals.reduce((a, b) => a + b, 0) / bVals.length;
-
               const acR = Math.sqrt(rVals.reduce((a, b) => a + (b - dcR) ** 2, 0) / rVals.length);
               const acB = Math.sqrt(bVals.reduce((a, b) => a + (b - dcB) ** 2, 0) / bVals.length);
-
               const ratioOfRatios = (acR / Math.max(1, dcR)) / Math.max(0.0001, acB / Math.max(1, dcB));
               const rawSpo2 = Math.max(92, Math.min(100, 104 - 17 * ratioOfRatios));
               latestSpo2 = latestSpo2 ? Math.round(latestSpo2 * 0.75 + rawSpo2 * 0.25) : Math.round(rawSpo2);
 
               spo2El.textContent = latestSpo2;
-              spo2History.push(latestSpo2);
-              spo2History.shift();
+              spo2History.push(latestSpo2); spo2History.shift();
               spo2Chart.data.datasets[0].data = spo2History;
               spo2Chart.update('none');
 
-              vitalsStatusEl.textContent = isFingertip
-                ? 'Fingertip PPG locked • Live pulse active'
-                : 'Ambient rPPG active • Live pulse detected';
+              vitalsStatusEl.textContent = isFingertip ? 'Fingertip PPG locked • Live pulse active' : 'Ambient rPPG active • Live pulse detected';
 
-              // Automatically feed live HR & SpO2 glyphs into the falling rain every 5s
               if (now - lastVitalsAutoLog > 5000) {
                 lastVitalsAutoLog = now;
                 injectCharsIntoRain(`HR:${latestBpm}bpm SpO2:${latestSpo2}%`);
@@ -1108,43 +927,31 @@
         }
       }
 
-      // Sample PPG frames at 20 Hz (50ms)
       setInterval(processVitalsFrame, 50);
 
-      // =========================================================================
-      // 7. BUTTON EVENT HANDLERS
-      // =========================================================================
+      // 7. Controls
       toggleOcrBtn.addEventListener('click', () => {
         autoOcrEnabled = !autoOcrEnabled;
         toggleOcrBtn.textContent = `Auto OCR: ${autoOcrEnabled ? 'ON' : 'OFF'}`;
         toggleOcrBtn.classList.toggle('active', autoOcrEnabled);
       });
-
       scanNowBtn.addEventListener('click', () => runOcrPass(true));
-
       toggleVitalsBtn.addEventListener('click', () => {
         vitalsEnabled = !vitalsEnabled;
         toggleVitalsBtn.textContent = `Vitals: ${vitalsEnabled ? 'ON' : 'OFF'}`;
         toggleVitalsBtn.classList.toggle('vitals-active', vitalsEnabled);
         vitalsPanel.classList.toggle('hidden', !vitalsEnabled);
       });
-
       torchBtn.addEventListener('click', toggleTorch);
-
       logVitalsBtn.addEventListener('click', () => {
-        if (!latestBpm || !latestSpo2) {
-          showToast('Waiting for stable HR & SpO₂ signal...');
-          return;
-        }
+        if (!latestBpm || !latestSpo2) return showToast('Waiting for stable HR & SpO₂ signal...');
         recordRecognition('VITALS', `Heart Rate: ${latestBpm} bpm | SpO2: ${latestSpo2}%`);
       });
-
       switchCamBtn.addEventListener('click', async () => {
         facingMode = facingMode === 'environment' ? 'user' : 'environment';
         await startCamera();
         showToast(`Camera: ${facingMode === 'environment' ? 'Rear' : 'Front'}`);
       });
-
       clearBtn.addEventListener('click', () => {
         capturedEntries.length = 0;
         recentSignatures.clear();
@@ -1153,12 +960,9 @@
         updateHudLog();
         showToast('Cleared logs & reset rain');
       });
-
       downloadBtn.addEventListener('click', downloadCapturedTxt);
 
-      // =========================================================================
-      // BOOTSTRAP ALL 4 SYSTEMS
-      // =========================================================================
+      // Bootstrap
       (async () => {
         await startCamera();
         await initBarcodeEngines();
