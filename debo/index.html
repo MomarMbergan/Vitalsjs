@@ -1,42 +1,1172 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Heart Rate & SpO₂ Monitor</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>4-in-1 Vision HUD: QR/Barcode + OCR + Heart Rate/SpO₂ + Character Rain</title>
+
+  <!-- Libraries: html5-qrcode, Tesseract.js OCR, and Chart.js -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.9/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { background: black; overflow: hidden; font-family: Arial, sans-serif; }
-    /* ... trimmed ... */
+    :root {
+      --neon-green: #00ff66;
+      --neon-cyan: #00e5ff;
+      --neon-red: #ff3b5c;
+      --neon-amber: #ffbe0b;
+      --hud-bg: rgba(6, 12, 10, 0.72);
+      --hud-border: rgba(0, 255, 102, 0.35);
+      --text-main: #e8fff0;
+      --text-muted: #8ab89c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000;
+      color: var(--text-main);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    /* 1. Full-Screen Camera Layer */
+    #cameraStream {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      z-index: 1;
+      background: #000;
+    }
+
+    /* 2. Transparent Character Rain Layer (Header to Footer) */
+    #rainCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 2;
+      pointer-events: none;
+      background: transparent;
+    }
+
+    /* Subtle Target Reticle */
+    .reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: min(64vw, 270px);
+      height: min(40vh, 190px);
+      transform: translate(-50%, -56%);
+      border: 1px dashed rgba(0, 255, 102, 0.3);
+      border-radius: 14px;
+      z-index: 3;
+      pointer-events: none;
+      box-shadow: inset 0 0 24px rgba(0, 255, 102, 0.06);
+    }
+
+    .reticle::before,
+    .reticle::after {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: var(--neon-green);
+      border-style: solid;
+    }
+    .reticle::before {
+      top: -2px;
+      left: -2px;
+      border-width: 3px 0 0 3px;
+      border-top-left-radius: 12px;
+    }
+    .reticle::after {
+      bottom: -2px;
+      right: -2px;
+      border-width: 0 3px 3px 0;
+      border-bottom-right-radius: 12px;
+    }
+
+    /* 3. Top Header HUD */
+    header.top-hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0.45), transparent);
+      backdrop-filter: blur(4px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      letter-spacing: 0.04em;
+      color: var(--neon-green);
+      text-shadow: 0 0 10px rgba(0, 255, 102, 0.55);
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--neon-green);
+      box-shadow: 0 0 8px var(--neon-green);
+      animation: pulse 1.4s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--hud-border);
+      background: var(--hud-bg);
+      color: var(--text-main);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: all 0.16s ease;
+    }
+
+    button:hover {
+      border-color: var(--neon-green);
+      background: rgba(0, 255, 102, 0.16);
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button.active {
+      border-color: var(--neon-green);
+      color: #03150a;
+      background: var(--neon-green);
+    }
+
+    button.vitals-active {
+      border-color: var(--neon-red);
+      color: #fff;
+      background: rgba(255, 59, 92, 0.85);
+    }
+
+    button.download-btn {
+      border-color: var(--neon-cyan);
+      color: var(--neon-cyan);
+    }
+
+    button.download-btn:hover {
+      background: var(--neon-cyan);
+      color: #02141a;
+    }
+
+    /* 4. Heart Rate & SpO2 HUD + Dual Charts Panel */
+    .vitals-panel {
+      position: fixed;
+      top: 54px;
+      right: 12px;
+      z-index: 9;
+      width: min(310px, calc(100vw - 24px));
+      background: rgba(8, 12, 16, 0.78);
+      border: 1px solid rgba(255, 59, 92, 0.42);
+      border-radius: 12px;
+      padding: 8px 10px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .vitals-panel.hidden {
+      display: none;
+    }
+
+    .vitals-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .hud-readouts {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.84rem;
+      font-weight: 700;
+    }
+
+    .hr-val {
+      color: var(--neon-red);
+      text-shadow: 0 0 8px rgba(255, 59, 92, 0.45);
+    }
+
+    .spo2-val {
+      color: var(--neon-cyan);
+      text-shadow: 0 0 8px rgba(0, 229, 255, 0.45);
+    }
+
+    .vitals-actions {
+      display: flex;
+      gap: 4px;
+    }
+
+    .vitals-actions button {
+      padding: 3px 7px;
+      font-size: 0.68rem;
+      border-radius: 6px;
+    }
+
+    .vitals-hint {
+      font-size: 0.66rem;
+      color: var(--text-muted);
+      line-height: 1.25;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      height: 68px;
+    }
+
+    .chart-box {
+      position: relative;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 2px 4px;
+      overflow: hidden;
+    }
+
+    .chart-label {
+      position: absolute;
+      top: 2px;
+      left: 6px;
+      font-size: 0.58rem;
+      color: rgba(255, 255, 255, 0.6);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .chart-box canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* 5. Bottom Footer HUD (Captured Text & UTF-8 Bytes) */
+    footer.bottom-hud {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      padding: 10px 14px 12px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.92) 72%, rgba(0, 0, 0, 0.55), transparent);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+
+    .stats-bar span strong {
+      color: var(--neon-green);
+    }
+
+    #resultLog {
+      width: 100%;
+      max-height: 17vh;
+      overflow-y: auto;
+      background: var(--hud-bg);
+      border: 1px solid var(--hud-border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 0.76rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      backdrop-filter: blur(8px);
+    }
+
+    .log-entry {
+      padding-bottom: 5px;
+      margin-bottom: 5px;
+      border-bottom: 1px dashed rgba(0, 255, 102, 0.2);
+    }
+
+    .log-entry:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .tag {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      margin-right: 5px;
+    }
+
+    .tag-qr {
+      background: rgba(0, 255, 102, 0.2);
+      color: var(--neon-green);
+      border: 1px solid rgba(0, 255, 102, 0.45);
+    }
+
+    .tag-ocr {
+      background: rgba(0, 229, 255, 0.2);
+      color: var(--neon-cyan);
+      border: 1px solid rgba(0, 229, 255, 0.45);
+    }
+
+    .tag-vitals {
+      background: rgba(255, 59, 92, 0.22);
+      color: #ff758f;
+      border: 1px solid rgba(255, 59, 92, 0.5);
+    }
+
+    .byte-preview {
+      color: #93c5fd;
+      font-size: 0.68rem;
+      display: block;
+      margin-top: 2px;
+    }
+
+    /* Hidden offscreen elements for html5-qrcode & frame processing */
+    #hidden-scanner-dom,
+    #frameCanvas,
+    #ppgSampleCanvas {
+      display: none;
+    }
+
+    #toast {
+      position: fixed;
+      top: 56px;
+      left: 14px;
+      z-index: 20;
+      background: rgba(0, 255, 102, 0.92);
+      color: #021409;
+      font-weight: 700;
+      font-size: 0.74rem;
+      padding: 6px 12px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+
+    #toast.show {
+      opacity: 1;
+    }
   </style>
 </head>
 <body>
-  <!-- Camera feed -->
-  <video id="cameraStream" autoplay playsinline></video>
 
-  <!-- HUD for live data -->
-  <div class="hud">
-    ❤️ Heart Rate: <span id="hr">--</span> bpm<br>
-    🌬 SpO₂: <span id="spo2">--</span> %
-  </div>
+  <!-- 1. Full-Screen Live Camera Stream -->
+  <video id="cameraStream" autoplay playsinline muted></video>
 
-  <!-- Dual charts -->
-  <div class="charts">
-    <canvas id="ppgChart"></canvas>
-    <canvas id="spo2Chart"></canvas>
-  </div>
+  <!-- 2. Transparent Character Rain Overlay (Header to Footer) -->
+  <canvas id="rainCanvas"></canvas>
 
-  <!-- Injected WADL loader -->
-  <script src="src/wadl-proxy.js"></script>
+  <!-- Visual Scan Reticle -->
+  <div class="reticle" aria-hidden="true"></div>
+
+  <!-- Notification Toast -->
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 3. Top Header HUD -->
+  <header class="top-hud">
+    <div class="brand">
+      <span class="status-dot"></span>
+      <span>QR • OCR • VITALS • RAIN</span>
+    </div>
+
+    <div class="controls">
+      <button id="toggleOcrBtn" class="active" title="Toggle continuous OCR scanning">Auto OCR: ON</button>
+      <button id="scanNowBtn" title="Trigger immediate OCR scan">Scan Now</button>
+      <button id="toggleVitalsBtn" class="vitals-active" title="Show/Hide Heart Rate & SpO2 Monitor">Vitals: ON</button>
+      <button id="switchCamBtn" title="Switch Front/Back Camera">Flip Cam</button>
+      <button id="clearBtn" title="Clear captured logs">Clear</button>
+      <button id="downloadBtn" class="download-btn" title="Download captured text and UTF-8 bytes as .txt">Download .txt</button>
+    </div>
+  </header>
+
+  <!-- 4. Heart Rate & SpO₂ Monitor HUD + Dual Charts -->
+  <aside id="vitalsPanel" class="vitals-panel" aria-label="Heart Rate and SpO2 Monitor">
+    <div class="vitals-header">
+      <div class="hud-readouts">
+        <span class="hr-val">❤️ <span id="hr">--</span> bpm</span>
+        <span class="spo2-val">🌬️ <span id="spo2">--</span>%</span>
+      </div>
+      <div class="vitals-actions">
+        <button id="torchBtn" title="Toggle camera flashlight for fingertip PPG">🔦 Flash</button>
+        <button id="logVitalsBtn" title="Log current HR & SpO2 into text & rain">+ Log</button>
+      </div>
+    </div>
+    <div id="vitalsStatus" class="vitals-hint">Place fingertip gently over rear lens (with Flash) or keep face well-lit.</div>
+    <div class="charts-grid">
+      <div class="chart-box">
+        <span class="chart-label">PPG PULSE</span>
+        <canvas id="ppgChart"></canvas>
+      </div>
+      <div class="chart-box">
+        <span class="chart-label">SpO₂ %</span>
+        <canvas id="spo2Chart"></canvas>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 5. Bottom Footer HUD -->
+  <footer class="bottom-hud">
+    <div class="stats-bar">
+      <span id="engineStatus">Initializing camera, QR, OCR & PPG engines...</span>
+      <span>
+        Items: <strong id="itemCount">0</strong> |
+        Chars: <strong id="charCount">0</strong> |
+        UTF-8 Bytes: <strong id="byteCount">0</strong>
+      </span>
+    </div>
+    <div id="resultLog" role="status" aria-live="polite">Point camera at a QR code, barcode, printed text, or place finger on lens for Heart Rate &amp; SpO₂...</div>
+  </footer>
+
+  <!-- Hidden elements for frame decoding -->
+  <div id="hidden-scanner-dom"></div>
+  <canvas id="frameCanvas"></canvas>
+  <canvas id="ppgSampleCanvas" width="48" height="48"></canvas>
 
   <script>
-    // Activate camera
-    navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-      .then(stream => {
-        document.getElementById('cameraStream').srcObject = stream;
-      })
-      .catch(err => alert('Camera error: ' + err));
+    (() => {
+      // =========================================================================
+      // STATE & DOM REFERENCES
+      // =========================================================================
+      const video = document.getElementById('cameraStream');
+      const rainCanvas = document.getElementById('rainCanvas');
+      const rainCtx = rainCanvas.getContext('2d');
+      const frameCanvas = document.getElementById('frameCanvas');
+      const frameCtx = frameCanvas.getContext('2d', { willReadFrequently: true });
+      const ppgSampleCanvas = document.getElementById('ppgSampleCanvas');
+      const ppgSampleCtx = ppgSampleCanvas.getContext('2d', { willReadFrequently: true });
+
+      const resultLog = document.getElementById('resultLog');
+      const engineStatus = document.getElementById('engineStatus');
+      const itemCountEl = document.getElementById('itemCount');
+      const charCountEl = document.getElementById('charCount');
+      const byteCountEl = document.getElementById('byteCount');
+      const toastEl = document.getElementById('toast');
+
+      const toggleOcrBtn = document.getElementById('toggleOcrBtn');
+      const scanNowBtn = document.getElementById('scanNowBtn');
+      const toggleVitalsBtn = document.getElementById('toggleVitalsBtn');
+      const switchCamBtn = document.getElementById('switchCamBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const downloadBtn = document.getElementById('downloadBtn');
+
+      const vitalsPanel = document.getElementById('vitalsPanel');
+      const hrEl = document.getElementById('hr');
+      const spo2El = document.getElementById('spo2');
+      const vitalsStatusEl = document.getElementById('vitalsStatus');
+      const torchBtn = document.getElementById('torchBtn');
+      const logVitalsBtn = document.getElementById('logVitalsBtn');
+
+      const textEncoder = new TextEncoder();
+
+      // Captured entries: { type: 'QR/BARCODE' | 'OCR' | 'VITALS', text, bytes, timestamp }
+      const capturedEntries = [];
+      const recentSignatures = new Map();
+
+      let currentStream = null;
+      let facingMode = 'environment';
+      let torchEnabled = false;
+      let autoOcrEnabled = true;
+      let vitalsEnabled = true;
+      let ocrBusy = false;
+      let barcodeBusy = false;
+      let tesseractWorker = null;
+      let html5QrScanner = null;
+      let nativeBarcodeDetector = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+      }
+
+      // =========================================================================
+      // 1. TRANSPARENT CHARACTER RAIN ENGINE (HEADER TO FOOTER)
+      // =========================================================================
+      const defaultGlyphs = '01アイウエオカキクケコサシスセソタチツテトナニヌネノABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&*+=';
+      let rainPool = defaultGlyphs.split('');
+      let priorityQueue = [];
+      const fontSize = 16;
+      let columns = 0;
+      let drops = [];
+
+      function resizeRainCanvas() {
+        rainCanvas.width = window.innerWidth;
+        rainCanvas.height = window.innerHeight;
+        columns = Math.max(1, Math.floor(rainCanvas.width / fontSize));
+        const prevDrops = drops;
+        drops = new Array(columns).fill(0).map((_, i) =>
+          prevDrops[i] !== undefined ? prevDrops[i] : Math.floor(Math.random() * -40)
+        );
+      }
+
+      window.addEventListener('resize', resizeRainCanvas);
+      resizeRainCanvas();
+
+      function injectCharsIntoRain(text) {
+        const clean = text.replace(/\s+/g, ' ').trim();
+        if (!clean) return;
+        const chars = Array.from(clean);
+        // Queue characters so recognized text immediately rains down across columns
+        for (let r = 0; r < 3; r++) {
+          priorityQueue.push(...chars);
+        }
+        // Keep a rolling pool of recognized characters (up to 600 chars)
+        rainPool.push(...chars);
+        if (rainPool.length > 600) {
+          rainPool = rainPool.slice(rainPool.length - 600);
+        }
+      }
+
+      let lastRainTime = 0;
+      function animateRain(timestamp) {
+        requestAnimationFrame(animateRain);
+        if (timestamp - lastRainTime < 45) return; // ~22 FPS smooth rain
+        lastRainTime = timestamp;
+
+        // Fade existing glyphs WITHOUT darkening the underlying live camera stream
+        rainCtx.save();
+        rainCtx.globalCompositeOperation = 'destination-out';
+        rainCtx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        rainCtx.fillRect(0, 0, rainCanvas.width, rainCanvas.height);
+        rainCtx.restore();
+
+        rainCtx.font = `bold ${fontSize}px ui-monospace, Menlo, Consolas, monospace`;
+        rainCtx.textBaseline = 'top';
+
+        for (let i = 0; i < drops.length; i++) {
+          const y = drops[i] * fontSize;
+          if (y >= 0 && y <= rainCanvas.height) {
+            let ch;
+            let isPriority = false;
+            if (priorityQueue.length > 0 && Math.random() < 0.45) {
+              ch = priorityQueue.shift();
+              isPriority = true;
+            } else {
+              ch = rainPool[Math.floor(Math.random() * rainPool.length)];
+            }
+
+            // Bright white-green head for newly recognized characters, neon green trail
+            rainCtx.fillStyle = isPriority ? '#e6fff2' : '#00ff66';
+            rainCtx.shadowColor = isPriority ? '#00e5ff' : '#00ff66';
+            rainCtx.shadowBlur = isPriority ? 10 : 6;
+            rainCtx.fillText(ch, i * fontSize, y);
+          }
+
+          drops[i]++;
+          if (drops[i] * fontSize > rainCanvas.height && Math.random() > 0.965) {
+            drops[i] = Math.floor(Math.random() * -12);
+          }
+        }
+      }
+      requestAnimationFrame(animateRain);
+
+      // =========================================================================
+      // 2. CAPTURED TEXT + UTF-8 BYTES MANAGEMENT & .TXT DOWNLOAD
+      // =========================================================================
+      function formatBytesHex(uint8Arr) {
+        return Array.from(uint8Arr)
+          .map(b => b.toString(16).padStart(2, '0').toUpperCase())
+          .join(' ');
+      }
+
+      function formatBytesDec(uint8Arr) {
+        return Array.from(uint8Arr).join(', ');
+      }
+
+      function recordRecognition(type, rawText) {
+        const cleanText = rawText.trim();
+        if (!cleanText) return;
+
+        // Deduplicate identical strings within a 4-second cooldown window
+        const sig = `${type}:${cleanText}`;
+        const now = Date.now();
+        if (recentSignatures.has(sig) && now - recentSignatures.get(sig) < 4000) {
+          return;
+        }
+        recentSignatures.set(sig, now);
+
+        const utf8Bytes = textEncoder.encode(cleanText);
+        const entry = {
+          type,
+          text: cleanText,
+          bytes: utf8Bytes,
+          timestamp: new Date().toISOString()
+        };
+        capturedEntries.push(entry);
+
+        // Inject characters into the falling rain canvas
+        injectCharsIntoRain(cleanText);
+
+        // Update UI counters and log panel
+        updateHudLog();
+        showToast(`${type}: +${cleanText.length} chars (${utf8Bytes.length} bytes)`);
+      }
+
+      function escapeHtml(str) {
+        return str
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      function updateHudLog() {
+        itemCountEl.textContent = capturedEntries.length;
+
+        let totalChars = 0;
+        let totalBytes = 0;
+        for (const item of capturedEntries) {
+          totalChars += item.text.length;
+          totalBytes += item.bytes.length;
+        }
+        charCountEl.textContent = totalChars;
+        byteCountEl.textContent = totalBytes;
+
+        if (capturedEntries.length === 0) {
+          resultLog.textContent = 'Point camera at a QR code, barcode, printed text, or place finger on lens for Heart Rate & SpO₂...';
+          return;
+        }
+
+        // Render newest entries first in HUD
+        const html = capturedEntries
+          .slice()
+          .reverse()
+          .map((item, idx) => {
+            const num = capturedEntries.length - idx;
+            let tagClass = 'tag-ocr';
+            if (item.type === 'QR/BARCODE') tagClass = 'tag-qr';
+            else if (item.type === 'VITALS') tagClass = 'tag-vitals';
+
+            const hexPreview = formatBytesHex(item.bytes);
+            return `<div class="log-entry">` +
+              `<span class="tag ${tagClass}">#${num} ${item.type}</span>` +
+              `<strong>${escapeHtml(item.text)}</strong>` +
+              `<span class="byte-preview">UTF-8 (${item.bytes.length} B): ${hexPreview}</span>` +
+              `</div>`;
+          })
+          .join('');
+
+        resultLog.innerHTML = html;
+      }
+
+      function downloadCapturedTxt() {
+        if (capturedEntries.length === 0) {
+          showToast('No text or vitals captured yet!');
+          return;
+        }
+
+        const lines = [];
+        lines.push('====================================================================');
+        lines.push('4-IN-1 QR / BARCODE + OCR + HEART RATE/SpO2 + CHARACTER RAIN EXPORT');
+        lines.push(`Generated: ${new Date().toISOString()}`);
+        lines.push(`Total Captured Items: ${capturedEntries.length}`);
+        lines.push('====================================================================\n');
+
+        let combinedPlainText = '';
+
+        capturedEntries.forEach((item, index) => {
+          combinedPlainText += item.text + '\n';
+          lines.push(`[Item #${index + 1}] Source: ${item.type} | Timestamp: ${item.timestamp}`);
+          lines.push(`Text (${item.text.length} chars): ${item.text}`);
+          lines.push(`UTF-8 Byte Length: ${item.bytes.length} bytes`);
+          lines.push(`UTF-8 Bytes (HEX): ${formatBytesHex(item.bytes)}`);
+          lines.push(`UTF-8 Bytes (DEC): [${formatBytesDec(item.bytes)}]`);
+          lines.push('--------------------------------------------------------------------');
+        });
+
+        const fullUtf8Bytes = textEncoder.encode(combinedPlainText);
+        lines.push('\n=== COMBINED RAW TEXT ===');
+        lines.push(combinedPlainText.trim());
+        lines.push('\n=== COMBINED UTF-8 BYTES (HEX) ===');
+        lines.push(formatBytesHex(fullUtf8Bytes));
+        lines.push('\n=== COMBINED UTF-8 BYTES (DECIMAL) ===');
+        lines.push(`[${formatBytesDec(fullUtf8Bytes)}]`);
+
+        const fileContent = lines.join('\n');
+        const blob = new Blob([fileContent], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vision-vitals-capture-${Date.now()}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        showToast('Downloaded .txt with text & bytes!');
+      }
+
+      // =========================================================================
+      // 3. FULL-SCREEN CAMERA STREAM
+      // =========================================================================
+      async function startCamera() {
+        try {
+          if (currentStream) {
+            currentStream.getTracks().forEach(t => t.stop());
+            torchEnabled = false;
+            torchBtn.classList.remove('active');
+          }
+
+          const constraints = {
+            audio: false,
+            video: {
+              facingMode: { ideal: facingMode },
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            }
+          };
+
+          currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+          video.srcObject = currentStream;
+          await video.play();
+          engineStatus.textContent = 'Camera live • QR/Barcode + OCR + Vitals active';
+        } catch (err) {
+          engineStatus.textContent = 'Camera access error: ' + err.message;
+          showToast('Camera permission denied or unavailable');
+        }
+      }
+
+      async function toggleTorch() {
+        if (!currentStream) return;
+        const track = currentStream.getVideoTracks()[0];
+        if (!track) return;
+
+        const capabilities = track.getCapabilities ? track.getCapabilities() : {};
+        if (!capabilities.torch) {
+          showToast('Flashlight not supported on this camera');
+          return;
+        }
+
+        try {
+          torchEnabled = !torchEnabled;
+          await track.applyConstraints({ advanced: [{ torch: torchEnabled }] });
+          torchBtn.classList.toggle('active', torchEnabled);
+          showToast(torchEnabled ? 'Flashlight ON' : 'Flashlight OFF');
+        } catch (err) {
+          torchEnabled = false;
+          showToast('Could not toggle flashlight');
+        }
+      }
+
+      // =========================================================================
+      // 4. QR CODE & BARCODE SCANNER (Native BarcodeDetector + html5-qrcode)
+      // =========================================================================
+      async function initBarcodeEngines() {
+        if ('BarcodeDetector' in window) {
+          try {
+            const formats = await window.BarcodeDetector.getSupportedFormats();
+            nativeBarcodeDetector = new window.BarcodeDetector({ formats });
+          } catch (_) {
+            nativeBarcodeDetector = null;
+          }
+        }
+
+        if (window.Html5Qrcode) {
+          html5QrScanner = new Html5Qrcode('hidden-scanner-dom', { verbose: false });
+        }
+      }
+
+      function captureVideoFrameToCanvas() {
+        if (!video.videoWidth || !video.videoHeight) return false;
+        const scale = Math.min(1, 960 / video.videoWidth);
+        frameCanvas.width = Math.floor(video.videoWidth * scale);
+        frameCanvas.height = Math.floor(video.videoHeight * scale);
+        frameCtx.drawImage(video, 0, 0, frameCanvas.width, frameCanvas.height);
+        return true;
+      }
+
+      async function scanBarcodesLoop() {
+        if (!barcodeBusy && video.readyState >= 2) {
+          barcodeBusy = true;
+          try {
+            if (nativeBarcodeDetector) {
+              const codes = await nativeBarcodeDetector.detect(video);
+              for (const code of codes) {
+                if (code.rawValue) {
+                  recordRecognition('QR/BARCODE', code.rawValue);
+                }
+              }
+            } else if (html5QrScanner && captureVideoFrameToCanvas()) {
+              const blob = await new Promise(res => frameCanvas.toBlob(res, 'image/jpeg', 0.8));
+              if (blob) {
+                const file = new File([blob], 'frame.jpg', { type: 'image/jpeg' });
+                const decodedText = await html5QrScanner.scanFile(file, false);
+                if (decodedText) {
+                  recordRecognition('QR/BARCODE', decodedText);
+                }
+              }
+            }
+          } catch (_) {
+            // Normal when no barcode is present in the frame
+          } finally {
+            barcodeBusy = false;
+          }
+        }
+        setTimeout(scanBarcodesLoop, 260);
+      }
+
+      // =========================================================================
+      // 5. TESSERACT.JS OCR ENGINE
+      // =========================================================================
+      async function initOcrEngine() {
+        try {
+          engineStatus.textContent = 'Loading Tesseract OCR worker...';
+          tesseractWorker = await Tesseract.createWorker('eng');
+          engineStatus.textContent = 'All engines ready • Scanning QR, OCR & Vitals';
+        } catch (err) {
+          engineStatus.textContent = 'OCR init error: ' + err.message;
+        }
+      }
+
+      async function runOcrPass(manual = false) {
+        if (!tesseractWorker || ocrBusy || video.readyState < 2) return;
+        if (!manual && !autoOcrEnabled) return;
+
+        ocrBusy = true;
+        if (manual) showToast('Running OCR scan...');
+
+        try {
+          if (!captureVideoFrameToCanvas()) return;
+          const { data } = await tesseractWorker.recognize(frameCanvas);
+          const text = (data && data.text ? data.text : '')
+            .split('\n')
+            .map(line => line.trim())
+            .filter(line => line.length >= 2 && /[a-zA-Z0-9]/.test(line))
+            .join(' ');
+
+          if (text) {
+            recordRecognition('OCR', text);
+          } else if (manual) {
+            showToast('No readable text detected');
+          }
+        } catch (err) {
+          if (manual) showToast('OCR scan error');
+        } finally {
+          ocrBusy = false;
+        }
+      }
+
+      setInterval(() => {
+        if (autoOcrEnabled) runOcrPass(false);
+      }, 2800);
+
+      // =========================================================================
+      // 6. HEART RATE & SpO₂ MONITOR (PPG + DUAL CHART.JS WAVEFORMS)
+      // =========================================================================
+      const ppgHistory = new Array(60).fill(0);
+      const spo2History = new Array(30).fill(98);
+      const ppgSamples = []; // { t, r, g, b, ac }
+      const PPG_WINDOW_MS = 8000;
+      let latestBpm = null;
+      let latestSpo2 = null;
+      let lastVitalsAutoLog = 0;
+
+      // Initialize Chart.js PPG & SpO2 mini charts
+      const ppgChart = new Chart(document.getElementById('ppgChart'), {
+        type: 'line',
+        data: {
+          labels: ppgHistory.map((_, i) => i),
+          datasets: [{
+            data: ppgHistory,
+            borderColor: '#ff3b5c',
+            borderWidth: 1.8,
+            pointRadius: 0,
+            tension: 0.35,
+            fill: false
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false }, tooltip: { enabled: false } },
+          scales: {
+            x: { display: false },
+            y: { display: false }
+          }
+        }
+      });
+
+      const spo2Chart = new Chart(document.getElementById('spo2Chart'), {
+        type: 'line',
+        data: {
+          labels: spo2History.map((_, i) => i),
+          datasets: [{
+            data: spo2History,
+            borderColor: '#00e5ff',
+            borderWidth: 1.8,
+            pointRadius: 0,
+            tension: 0.3,
+            fill: false
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false }, tooltip: { enabled: false } },
+          scales: {
+            x: { display: false },
+            y: { display: false, min: 90, max: 100 }
+          }
+        }
+      });
+
+      function processVitalsFrame() {
+        if (!vitalsEnabled || video.readyState < 2) return;
+
+        // Sample central 48x48 region of the live camera feed
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        if (!vw || !vh) return;
+
+        const cropSize = Math.min(vw, vh) * 0.45;
+        const sx = (vw - cropSize) / 2;
+        const sy = (vh - cropSize) / 2;
+
+        ppgSampleCtx.drawImage(video, sx, sy, cropSize, cropSize, 0, 0, 48, 48);
+        const imgData = ppgSampleCtx.getImageData(0, 0, 48, 48).data;
+
+        let sumR = 0, sumG = 0, sumB = 0;
+        const pixelCount = 48 * 48;
+        for (let i = 0; i < imgData.length; i += 4) {
+          sumR += imgData[i];
+          sumG += imgData[i + 1];
+          sumB += imgData[i + 2];
+        }
+
+        const avgR = sumR / pixelCount;
+        const avgG = sumG / pixelCount;
+        const avgB = sumB / pixelCount;
+
+        // Detect fingertip contact PPG (strong red dominance) vs ambient rPPG (green channel)
+        const isFingertip = avgR > 130 && avgR > avgG * 1.45 && avgR > avgB * 1.6;
+        const primarySignal = isFingertip ? avgR : avgG;
+
+        const now = performance.now();
+        ppgSamples.push({ t: now, r: avgR, g: avgG, b: avgB, sig: primarySignal });
+
+        while (ppgSamples.length > 0 && now - ppgSamples[0].t > PPG_WINDOW_MS) {
+          ppgSamples.shift();
+        }
+
+        if (ppgSamples.length < 25) return;
+
+        // Detrend signal using short moving average (~0.65s window)
+        const recentWindow = ppgSamples.slice(-14);
+        const dc = recentWindow.reduce((acc, s) => acc + s.sig, 0) / recentWindow.length;
+        const ac = -(primarySignal - dc); // Invert so systolic blood volume increase peaks upward
+
+        ppgHistory.push(ac);
+        ppgHistory.shift();
+        ppgChart.data.datasets[0].data = ppgHistory;
+        ppgChart.update('none');
+
+        // Compute detrended array across full buffer for peak detection
+        const detrended = ppgSamples.map((s, idx) => {
+          const start = Math.max(0, idx - 7);
+          const end = Math.min(ppgSamples.length, idx + 8);
+          let localSum = 0;
+          for (let j = start; j < end; j++) localSum += ppgSamples[j].sig;
+          const localMean = localSum / (end - start);
+          return { t: s.t, val: -(s.sig - localMean), r: s.r, b: s.b };
+        });
+
+        // Standard deviation threshold to filter out flat/no-pulse noise
+        const vals = detrended.map(d => d.val);
+        const meanVal = vals.reduce((a, b) => a + b, 0) / vals.length;
+        const stdDev = Math.sqrt(vals.reduce((a, b) => a + (b - meanVal) ** 2, 0) / vals.length);
+
+        if (stdDev < 0.08 || stdDev > 18) {
+          vitalsStatusEl.textContent = isFingertip
+            ? 'Hold fingertip steady on camera lens...'
+            : 'Tip: Cover rear camera + Flash with fingertip for strong pulse.';
+          return;
+        }
+
+        // Peak detection (minimum 330ms between beats => max ~180 BPM)
+        const peaks = [];
+        const threshold = meanVal + stdDev * 0.55;
+        for (let i = 2; i < detrended.length - 2; i++) {
+          const cur = detrended[i];
+          if (
+            cur.val > threshold &&
+            cur.val > detrended[i - 1].val &&
+            cur.val >= detrended[i + 1].val &&
+            cur.val > detrended[i - 2].val
+          ) {
+            if (peaks.length === 0 || cur.t - peaks[peaks.length - 1].t > 330) {
+              peaks.push(cur);
+            }
+          }
+        }
+
+        if (peaks.length >= 3) {
+          const intervals = [];
+          for (let i = 1; i < peaks.length; i++) {
+            const dt = peaks[i].t - peaks[i - 1].t;
+            if (dt >= 330 && dt <= 1500) intervals.push(dt);
+          }
+
+          if (intervals.length >= 2) {
+            // Median interval for stability
+            intervals.sort((a, b) => a - b);
+            const medianDt = intervals[Math.floor(intervals.length / 2)];
+            const rawBpm = 60000 / medianDt;
+
+            if (rawBpm >= 45 && rawBpm <= 180) {
+              latestBpm = latestBpm ? Math.round(latestBpm * 0.7 + rawBpm * 0.3) : Math.round(rawBpm);
+              hrEl.textContent = latestBpm;
+
+              // Ratio-of-Ratios SpO2 estimation from Red & Blue/Green AC/DC components
+              const rVals = ppgSamples.map(s => s.r);
+              const bVals = ppgSamples.map(s => (s.b > 10 ? s.b : s.g));
+
+              const dcR = rVals.reduce((a, b) => a + b, 0) / rVals.length;
+              const dcB = bVals.reduce((a, b) => a + b, 0) / bVals.length;
+
+              const acR = Math.sqrt(rVals.reduce((a, b) => a + (b - dcR) ** 2, 0) / rVals.length);
+              const acB = Math.sqrt(bVals.reduce((a, b) => a + (b - dcB) ** 2, 0) / bVals.length);
+
+              const ratioOfRatios = (acR / Math.max(1, dcR)) / Math.max(0.0001, acB / Math.max(1, dcB));
+              const rawSpo2 = Math.max(92, Math.min(100, 104 - 17 * ratioOfRatios));
+              latestSpo2 = latestSpo2 ? Math.round(latestSpo2 * 0.75 + rawSpo2 * 0.25) : Math.round(rawSpo2);
+
+              spo2El.textContent = latestSpo2;
+              spo2History.push(latestSpo2);
+              spo2History.shift();
+              spo2Chart.data.datasets[0].data = spo2History;
+              spo2Chart.update('none');
+
+              vitalsStatusEl.textContent = isFingertip
+                ? 'Fingertip PPG locked • Live pulse active'
+                : 'Ambient rPPG active • Live pulse detected';
+
+              // Automatically feed live HR & SpO2 glyphs into the falling rain every 5s
+              if (now - lastVitalsAutoLog > 5000) {
+                lastVitalsAutoLog = now;
+                injectCharsIntoRain(`HR:${latestBpm}bpm SpO2:${latestSpo2}%`);
+              }
+            }
+          }
+        }
+      }
+
+      // Sample PPG frames at 20 Hz (50ms)
+      setInterval(processVitalsFrame, 50);
+
+      // =========================================================================
+      // 7. BUTTON EVENT HANDLERS
+      // =========================================================================
+      toggleOcrBtn.addEventListener('click', () => {
+        autoOcrEnabled = !autoOcrEnabled;
+        toggleOcrBtn.textContent = `Auto OCR: ${autoOcrEnabled ? 'ON' : 'OFF'}`;
+        toggleOcrBtn.classList.toggle('active', autoOcrEnabled);
+      });
+
+      scanNowBtn.addEventListener('click', () => runOcrPass(true));
+
+      toggleVitalsBtn.addEventListener('click', () => {
+        vitalsEnabled = !vitalsEnabled;
+        toggleVitalsBtn.textContent = `Vitals: ${vitalsEnabled ? 'ON' : 'OFF'}`;
+        toggleVitalsBtn.classList.toggle('vitals-active', vitalsEnabled);
+        vitalsPanel.classList.toggle('hidden', !vitalsEnabled);
+      });
+
+      torchBtn.addEventListener('click', toggleTorch);
+
+      logVitalsBtn.addEventListener('click', () => {
+        if (!latestBpm || !latestSpo2) {
+          showToast('Waiting for stable HR & SpO₂ signal...');
+          return;
+        }
+        recordRecognition('VITALS', `Heart Rate: ${latestBpm} bpm | SpO2: ${latestSpo2}%`);
+      });
+
+      switchCamBtn.addEventListener('click', async () => {
+        facingMode = facingMode === 'environment' ? 'user' : 'environment';
+        await startCamera();
+        showToast(`Camera: ${facingMode === 'environment' ? 'Rear' : 'Front'}`);
+      });
+
+      clearBtn.addEventListener('click', () => {
+        capturedEntries.length = 0;
+        recentSignatures.clear();
+        rainPool = defaultGlyphs.split('');
+        priorityQueue = [];
+        updateHudLog();
+        showToast('Cleared logs & reset rain');
+      });
+
+      downloadBtn.addEventListener('click', downloadCapturedTxt);
+
+      // =========================================================================
+      // BOOTSTRAP ALL 4 SYSTEMS
+      // =========================================================================
+      (async () => {
+        await startCamera();
+        await initBarcodeEngines();
+        scanBarcodesLoop();
+        initOcrEngine();
+      })();
+    })();
   </script>
 </body>
 </html>
+
