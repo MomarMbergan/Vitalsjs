@@ -420,7 +420,7 @@
   <header class="top-hud">
     <div class="brand">
       <span class="status-dot"></span>
-      <span>• OCR • VITALS • </span>
+      <span>QR • OCR • VITALS • RAIN</span>
     </div>
 
     <div class="controls">
@@ -429,7 +429,7 @@
       <button id="toggleVitalsBtn" class="vitals-active" title="Show/Hide Heart Rate & SpO2 Monitor">Vitals: ON</button>
       <button id="switchCamBtn" title="Switch Front/Back Camera">Flip Cam</button>
       <button id="clearBtn" title="Clear captured logs">Clear</button>
-      <button id="downloadBtn" class="download-btn" title="Download captured text and UTF-8 bytes as .txt">Download .txt</button>
+      <button id="downloadBtn" class="download-btn" title="Download captured text, UTF-8 bytes, and Scale Ratio calculations as .txt">Download .txt</button>
     </div>
   </header>
 
@@ -523,6 +523,62 @@
       let html5QrScanner = null;
       let nativeBarcodeDetector = null;
 
+      // Scale Modeling Reference Ratios (second number = scale denominator)
+      const SCALE_RATIOS = [
+        // Figures & Dollhouses
+        { category: 'Figures & Dollhouses', label: '1:6', value: 6, note: '12-inch figures, dolls' },
+        { category: 'Figures & Dollhouses', label: '1:12', value: 12, note: '6-inch action figures; standard dollhouse scale where 1" = 1\'' },
+        { category: 'Figures & Dollhouses', label: '1:18', value: 18, note: '3.75-inch action figures' },
+        { category: 'Figures & Dollhouses', label: '1:24', value: 24, note: 'Half-scale dollhouses' },
+        { category: 'Figures & Dollhouses', label: '1:48', value: 48, note: 'Quarter-scale dollhouses [1, 2, 3]' },
+
+        // Cars & Die-Cast Vehicles
+        { category: 'Cars & Die-Cast Vehicles', label: '1:8', value: 8, note: 'Large display centerpieces' },
+        { category: 'Cars & Die-Cast Vehicles', label: '1:12', value: 12, note: 'Large display centerpieces' },
+        { category: 'Cars & Die-Cast Vehicles', label: '1:18', value: 18, note: 'Standard collector die-cast and plastic kits' },
+        { category: 'Cars & Die-Cast Vehicles', label: '1:24', value: 24, note: 'Standard collector die-cast and plastic kits' },
+        { category: 'Cars & Die-Cast Vehicles', label: '1:43', value: 43, note: 'European collector standard' },
+        { category: 'Cars & Die-Cast Vehicles', label: '1:64', value: 64, note: 'Hot Wheels, Matchbox, NASCAR die-cast [1, 2]' },
+
+        // Model Railroads
+        { category: 'Model Railroads', label: 'G Scale (1:22.5)', value: 22.5, note: 'Large garden railways' },
+        { category: 'Model Railroads', label: 'O Scale (1:48)', value: 48, note: 'Classic larger indoor trains (Lionel)' },
+        { category: 'Model Railroads', label: 'S Scale (1:64)', value: 64, note: 'American Flyer trains' },
+        { category: 'Model Railroads', label: 'OO Scale (1:76.2)', value: 76.2, note: 'Most popular in the UK' },
+        { category: 'Model Railroads', label: 'HO Scale (1:87.1)', value: 87.1, note: 'Most popular worldwide' },
+        { category: 'Model Railroads', label: 'TT Scale (1:120)', value: 120, note: '"Table Top" scale' },
+        { category: 'Model Railroads', label: 'N Scale (1:160)', value: 160, note: 'Compact layouts' },
+        { category: 'Model Railroads', label: 'Z Scale (1:220)', value: 220, note: 'Fits in a briefcase [1]' },
+
+        // Military Vehicles & Armor
+        { category: 'Military Vehicles & Armor', label: '1:16', value: 16, note: 'Armor / military vehicle' },
+        { category: 'Military Vehicles & Armor', label: '1:35', value: 35, note: 'The global standard' },
+        { category: 'Military Vehicles & Armor', label: '1:48', value: 48, note: 'Armor / military vehicle' },
+        { category: 'Military Vehicles & Armor', label: '1:72', value: 72, note: 'Armor / military vehicle' },
+
+        // Aircraft
+        { category: 'Aircraft', label: '1:32', value: 32, note: 'Aircraft scale' },
+        { category: 'Aircraft', label: '1:48', value: 48, note: 'Aircraft scale' },
+        { category: 'Aircraft', label: '1:72', value: 72, note: 'Standard aircraft scale' },
+        { category: 'Aircraft', label: '1:144', value: 144, note: 'Aircraft scale' },
+        { category: 'Aircraft', label: '1:200', value: 200, note: 'Aircraft scale' },
+        { category: 'Aircraft', label: '1:400', value: 400, note: 'Die-cast airliners' },
+
+        // Ships & Naval
+        { category: 'Ships & Naval', label: '1:96', value: 96, note: 'Ships & naval scale' },
+        { category: 'Ships & Naval', label: '1:200', value: 200, note: 'Ships & naval scale' },
+        { category: 'Ships & Naval', label: '1:350', value: 350, note: 'Full-hull standard' },
+        { category: 'Ships & Naval', label: '1:700', value: 700, note: 'Waterline standard' },
+        { category: 'Ships & Naval', label: '1:1250', value: 1250, note: 'Ships & naval scale [1, 2, 3]' },
+
+        // Tabletop Wargaming (Miniatures)
+        { category: 'Tabletop Wargaming (Miniatures)', label: '28mm / 32mm (~1:56)', value: 56, note: 'Warhammer, Dungeons & Dragons' },
+        { category: 'Tabletop Wargaming (Miniatures)', label: '28mm / 32mm (~1:48)', value: 48, note: 'Warhammer, Dungeons & Dragons' },
+        { category: 'Tabletop Wargaming (Miniatures)', label: '15mm (~1:100)', value: 100, note: 'Historical wargaming' },
+        { category: 'Tabletop Wargaming (Miniatures)', label: '6mm (1:285)', value: 285, note: '"Micro armor" and large-scale battles' },
+        { category: 'Tabletop Wargaming (Miniatures)', label: '6mm (1:300)', value: 300, note: '"Micro armor" and large-scale battles [1]' }
+      ];
+
       function showToast(msg) {
         toastEl.textContent = msg;
         toastEl.classList.add('show');
@@ -599,13 +655,35 @@
       }
       requestAnimationFrame(animateRain);
 
-      // 2. Captured Text + UTF-8 Bytes & .txt Export
+      // 2. Captured Text + UTF-8 Bytes & .txt Export (with Scale Ratio Division)
       function formatBytesHex(uint8Arr) {
         return Array.from(uint8Arr).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
       }
 
       function formatBytesDec(uint8Arr) {
         return Array.from(uint8Arr).join(', ');
+      }
+
+      function getLastLoggedVitals() {
+        for (let i = capturedEntries.length - 1; i >= 0; i--) {
+          const item = capturedEntries[i];
+          if (item.type === 'VITALS') {
+            const hrMatch = item.text.match(/Heart Rate:\s*([0-9.]+)/i);
+            const spo2Match = item.text.match(/SpO2:\s*([0-9.]+)/i);
+            if (hrMatch || spo2Match) {
+              return {
+                hr: hrMatch ? parseFloat(hrMatch[1]) : latestBpm,
+                spo2: spo2Match ? parseFloat(spo2Match[1]) : latestSpo2,
+                source: 'logged'
+              };
+            }
+          }
+        }
+        return {
+          hr: latestBpm,
+          spo2: latestSpo2,
+          source: 'live'
+        };
       }
 
       function recordRecognition(type, rawText) {
@@ -654,16 +732,17 @@
       }
 
       function downloadCapturedTxt() {
-        if (capturedEntries.length === 0) {
-          showToast('No text or vitals captured yet!');
-          return;
-        }
+        const lastVitals = getLastLoggedVitals();
+        const hrVal = typeof lastVitals.hr === 'number' && !Number.isNaN(lastVitals.hr) ? lastVitals.hr : null;
+        const spo2Val = typeof lastVitals.spo2 === 'number' && !Number.isNaN(lastVitals.spo2) ? lastVitals.spo2 : null;
 
         const lines = [
           '====================================================================',
-          '4-IN-1 QR / BARCODE + OCR + HEART RATE/SpO2 + CHARACTER RAIN EXPORT',
+          '4-IN-1 QR / BARCODE + OCR + HEART RATE/SpO2 + SCALE RATIO EXPORT',
           `Generated: ${new Date().toISOString()}`,
           `Total Captured Items: ${capturedEntries.length}`,
+          `Last Heart Rate: ${hrVal !== null ? hrVal + ' bpm' : 'N/A'} (${lastVitals.source})`,
+          `Last SpO2: ${spo2Val !== null ? spo2Val + '%' : 'N/A'} (${lastVitals.source})`,
           '====================================================================\n'
         ];
 
@@ -678,6 +757,33 @@
           lines.push('--------------------------------------------------------------------');
         });
 
+        // Scale Modeling section: divide last HR and SpO2 by each Scale Ratio + UTF-8 Bytes
+        lines.push('\n=== SCALE MODELING RATIO CALCULATIONS ===');
+        lines.push('In modeling, a smaller second number means a larger, more detailed model.');
+        lines.push('Equations: (scale ratio / heart rate)  and  (scale ratio / SpO2)\n');
+
+        let currentCategory = '';
+        SCALE_RATIOS.forEach((ratio) => {
+          if (ratio.category !== currentCategory) {
+            currentCategory = ratio.category;
+            lines.push(`--- ${currentCategory} ---`);
+          }
+
+          const hrEq = hrVal !== null
+            ? `${ratio.value} / ${hrVal} = ${(ratio.value / hrVal).toFixed(6)}`
+            : `${ratio.value} / N/A = N/A`;
+          const hrBytes = textEncoder.encode(hrEq);
+
+          const spo2Eq = spo2Val !== null
+            ? `${ratio.value} / ${spo2Val} = ${(ratio.value / spo2Val).toFixed(6)}`
+            : `${ratio.value} / N/A = N/A`;
+          const spo2Bytes = textEncoder.encode(spo2Eq);
+
+          lines.push(`${ratio.label} (${ratio.note})`);
+          lines.push(`  HR EQ : ${hrEq}  |  Bytes[${formatBytesHex(hrBytes)}]`);
+          lines.push(`  SpO2 EQ: ${spo2Eq}  |  Bytes[${formatBytesHex(spo2Bytes)}]`);
+        });
+
         const fullUtf8Bytes = textEncoder.encode(combinedPlainText);
         lines.push('\n=== COMBINED RAW TEXT ===', combinedPlainText.trim());
         lines.push('\n=== COMBINED UTF-8 BYTES (HEX) ===', formatBytesHex(fullUtf8Bytes));
@@ -687,12 +793,12 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `vision-vitals-capture-${Date.now()}.txt`;
+        a.download = `vision-vitals-scales-${Date.now()}.txt`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast('Downloaded .txt with text & bytes!');
+        showToast('Downloaded .txt with text, bytes & scale ratios!');
       }
 
       // 3. Full-Screen Camera + Torch
@@ -786,7 +892,7 @@
         try {
           engineStatus.textContent = 'Loading Tesseract OCR worker...';
           tesseractWorker = await Tesseract.createWorker('eng');
-          engineStatus.textContent = ' • Scanning ';
+          engineStatus.textContent = 'All engines ready • Scanning QR, OCR & Vitals';
         } catch (err) {
           engineStatus.textContent = 'OCR init error: ' + err.message;
         }
