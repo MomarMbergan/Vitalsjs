@@ -786,7 +786,7 @@
         try {
           engineStatus.textContent = 'Loading Tesseract OCR worker...';
           tesseractWorker = await Tesseract.createWorker('eng');
-          engineStatus.textContent = 'All engines ready • Scanning QR, OCR & Vitals';
+          engineStatus.textContent = ' • Scanning ';
         } catch (err) {
           engineStatus.textContent = 'OCR init error: ' + err.message;
         }
